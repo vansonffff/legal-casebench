@@ -1,4 +1,6 @@
-# Practice Library Contract v1
+# Practice Library Contract v1（旧入口兼容）
+
+5.0 新记忆路径默认不调用本库，不把其中带来源案件、观点或结果的内容作为纯方法论。以下 CLI 仅为用户明确指定旧经验操作而保留；不得自动 promote 或迁入 `_methods/`。跨案研究只共享经审核的抽象方法，新方法库见 `methodology.md`；旧库可用 `methodology.py legacy-preview` 只读检查，不直接晋升或搬运原案正文。
 
 `<CaseBench Root>/_practice/` 保存经过律师明确确认的个人办案经验：`_index.json`、`authorities/AUTH-*.yaml` 和 `notes/PN-*.md`。Authority 表示外部依据；Practice Note 表示办案认识、形成原因、适用边界及来源。Note metadata 追溯来源 Matter ID、Issue 和 Artifact。AI 可在重要 Research / Analysis 完成后提示可能的沉淀价值，但**不得自行写入**。
 

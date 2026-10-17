@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:casebench:methodology-review:1",
+  "title": "纯方法论逐项审核 v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "candidate_sha256",
+    "reviewer",
+    "reviewed_at",
+    "instruction_ref",
+    "checks"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "candidate_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "reviewer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "reviewed_at": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 200
+    },
+    "instruction_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "no_case_facts",
+        "no_identifiers",
+        "no_case_positions_or_results",
+        "no_document_excerpts",
+        "abstract_method_only",
+        "scope_and_limits_checked"
+      ],
+      "properties": {
+        "no_case_facts": {
+          "const": true
+        },
+        "no_identifiers": {
+          "const": true
+        },
+        "no_case_positions_or_results": {
+          "const": true
+        },
+        "no_document_excerpts": {
+          "const": true
+        },
+        "abstract_method_only": {
+          "const": true
+        },
+        "scope_and_limits_checked": {
+          "const": true
+        }
+      }
+    }
+  }
+}

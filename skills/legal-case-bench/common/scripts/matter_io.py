@@ -72,6 +72,9 @@ STATE_SCHEMA_VERSION = 4
 SUPPORTED_STATE_SCHEMA_VERSIONS = (3, 4)
 MODULE_ID = re.compile(r"^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$")
 ISSUE_ID_PATTERN = re.compile(r"^ISS-\d{4,}$")
+# 争点短名：只在底稿正文中提示"ISS-0001 是什么"，不是身份、不参与引用。
+# 短名不自动从标题截取——实测标题截断会产出"本案与""即便2014"这类废名，故须显式写入。
+SHORT_TITLE_LIMIT = 24
 PENDING_ITEM_ID_PATTERN = re.compile(r"^TASK-\d{4,}$")
 ISSUE_REF_FIELDS = {
     "fact_refs": "事实",
@@ -664,6 +667,7 @@ def new_issue(
     *,
     status: str = "active",
     category: str = "",
+    short_title: str = "",
     fact_refs: list[str] | None = None,
     research_refs: list[str] | None = None,
     analysis_refs: list[str] | None = None,
@@ -678,6 +682,8 @@ def new_issue(
         raise MatterInvalid("Issue title 必须是非空字符串")
     if title.strip() == issue_id:
         raise MatterInvalid("Issue title 不得与 issue_id 相同")
+    if short_title and (not isinstance(short_title, str) or len(short_title.strip()) > SHORT_TITLE_LIMIT):
+        raise MatterInvalid(f"Issue short_title 须为不超过 {SHORT_TITLE_LIMIT} 字的字符串")
     stamp = now_timestamp()
     position = dict(current_position) if isinstance(current_position, dict) else {}
     position.setdefault("summary", "")
@@ -685,6 +691,7 @@ def new_issue(
     return {
         "issue_id": issue_id,
         "title": title.strip(),
+        "short_title": short_title.strip(),
         "status": status,
         "category": category,
         "fact_refs": list(fact_refs or []),
@@ -779,6 +786,14 @@ def validate_issues(state: dict[str, Any]) -> tuple[list[str], list[str]]:
         title = issue.get("title")
         if isinstance(title, str) and isinstance(issue_id, str) and title.strip() == issue_id:
             errors.append(f"{where}.title: 不得与 issue_id 相同")
+        short = issue.get("short_title")
+        if short is not None:
+            if not isinstance(short, str):
+                errors.append(f"{where}.short_title: 必须是字符串")
+            elif len(short.strip()) > SHORT_TITLE_LIMIT:
+                errors.append(f"{where}.short_title: 不得超过 {SHORT_TITLE_LIMIT} 字")
+            elif short.strip() == issue_id:
+                errors.append(f"{where}.short_title: 不得与 issue_id 相同")
 
         for field, label in ISSUE_REF_FIELDS.items():
             refs = issue.get(field)

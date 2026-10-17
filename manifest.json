@@ -3,7 +3,7 @@
   "version": 1,
   "skills": {
     "legal-case-bench": {
-      "version": "4.0.0-rc.7",
+      "version": "5.2.0-alpha.1",
       "common": "skills/legal-case-bench/common",
       "target_overlays": {
         "codex": "skills/legal-case-bench/compat/codex"

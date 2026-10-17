@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:casebench:memory-capture:1",
+  "title": "案件研究候选增量 v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "capture_id",
+    "matter_id",
+    "issue_id",
+    "kind",
+    "summary",
+    "changes"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "capture_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"
+    },
+    "matter_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "issue_id": {
+      "type": "string",
+      "pattern": "^ISS-[0-9]{4,}$"
+    },
+    "session_ref": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "kind": {
+      "enum": [
+        "new_fact_lead",
+        "analysis",
+        "hypothesis",
+        "counterargument",
+        "strategy_proposal",
+        "correction"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 800
+    },
+    "changes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 11,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "section",
+          "text",
+          "reason",
+          "sources"
+        ],
+        "properties": {
+          "section": {
+            "enum": [
+              "definition",
+              "facts",
+              "law",
+              "supporting",
+              "counter",
+              "position",
+              "selection",
+              "strategy",
+              "pending",
+              "external",
+              "corrections"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30000
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sources": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "relative_path",
+                "locator",
+                "verification",
+                "sha256"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "material",
+                    "research",
+                    "instruction"
+                  ]
+                },
+                "relative_path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "locator": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "verification": {
+                  "const": "unverified"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              }
+            }
+          },
+          "events": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "date",
+                "text",
+                "kind",
+                "source_indices"
+              ],
+              "properties": {
+                "date": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9]{4}(-[0-9]{2})?(-[0-9]{2})?$"
+                    }
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "kind": {
+                  "enum": [
+                    "material_record",
+                    "party_statement"
+                  ]
+                },
+                "source_indices": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "fact_refs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "events"
+              ]
+            },
+            "then": {
+              "properties": {
+                "section": {
+                  "const": "facts"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -35,7 +35,10 @@ def snapshot(path: Path) -> dict:
 def commit(path: Path, expected: str, data: dict, actor: str, operation_id: str = "") -> None:
     if not isinstance(data, dict):
         raise ValueError("案件状态必须是 JSON 对象")
+    from memory_contract import assert_ready, safe_path
+    safe_path(path.parent.resolve(), ".case-bench.lock")
     with workspace_lock(path.parent):
+        assert_ready(path.parent.resolve())
         if file_digest(path) != expected:
             raise RuntimeError("案件状态已变化；请重新 snapshot 并合并，禁止强制覆盖")
         matter_identity_precheck(path, data)

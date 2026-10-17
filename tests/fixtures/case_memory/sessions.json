@@ -1,0 +1,30 @@
+[
+  {
+    "capture_id": "s1",
+    "kind": "analysis",
+    "sections": {
+      "facts": "甲方称已发出通知，乙方否认收到；均为未核陈述。",
+      "position": "暂倾向通知可能到达，但仅有当事人陈述。",
+      "supporting": "发出记录仅支持发出行为。",
+      "pending": "需取得通知原件及回执。"
+    }
+  },
+  {
+    "capture_id": "s2",
+    "kind": "counterargument",
+    "sections": {
+      "counter": "对方否认收到，回执缺失；发出日期不能替代到达日期。",
+      "selection": "保留解除成立论点，暂不采用已实际送达主张，因缺少回执。"
+    }
+  },
+  {
+    "capture_id": "s3",
+    "kind": "correction",
+    "sections": {
+      "position": "当前无法判断是否到达；此前到达倾向降为待核假设。",
+      "strategy": "先补到达证据，再决定解除抗辩。",
+      "pending": "核对原始回执、送达地址及收件人身份。",
+      "corrections": "原到达倾向已修正为待核；旧判断保留于修订快照。"
+    }
+  }
+]

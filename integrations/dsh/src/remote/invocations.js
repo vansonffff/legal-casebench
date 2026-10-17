@@ -6,13 +6,20 @@ export const INVOCATIONS = Object.freeze([
   { method: 'matter', implementation: 'remoteMatter', parameters: [{ name: 'args' }] },
   // 只读案件上下文与引用快照；三个方法都不创建或恢复 Agent，也不修改案件状态。
   { method: 'context', implementation: 'remoteContext', parameters: [{ name: 'args' }] },
-      { method: 'followSession', implementation: 'remoteFollowSession', parameters: [{ name: 'args' }] },
+  { method: 'followSession', implementation: 'remoteFollowSession', parameters: [{ name: 'args' }] },
   { method: 'quoteIssue', implementation: 'remoteQuoteIssue', parameters: [{ name: 'args' }] },
   { method: 'reference', implementation: 'remoteReference', parameters: [{ name: 'args' }] },
   { method: 'practiceList', implementation: 'remotePracticeList', parameters: [] },
   { method: 'practiceShow', implementation: 'remotePracticeShow', parameters: [{ name: 'args' }] },
-  // 面板唯一的写方法：待办状态写回（open/completed），落盘保护在 Core pending.py。
+  // 底稿协作及原有写入接口，落盘保护均在Core侧。
+  { method: 'workpaperRead', implementation: 'remoteWorkpaperRead', parameters: [{ name: 'args' }] },
+  { method: 'workpaperEdit', implementation: 'remoteWorkpaperEdit', parameters: [{ name: 'args' }] },
+  { method: 'workpaperSync', implementation: 'remoteWorkpaperSync', parameters: [{ name: 'args' }] },
+  { method: 'workpaperRequest', implementation: 'remoteWorkpaperRequest', parameters: [{ name: 'args' }] },
+  { method: 'workpaperDecide', implementation: 'remoteWorkpaperDecide', parameters: [{ name: 'args' }] },
+  { method: 'workpaperResource', implementation: 'remoteWorkpaperResource', parameters: [{ name: 'args' }] },
   { method: 'setPendingStatus', implementation: 'remoteSetPendingStatus', parameters: [{ name: 'args' }] },
+  { method: 'setFactVerification', implementation: 'remoteSetFactVerification', parameters: [{ name: 'args' }] },
 ]);
 
 export function descriptors(schema) {

@@ -57,9 +57,9 @@ const pages = [
   ['案件列表', caseList],
   ['未选择案件', caseList],
   ['案件详情', jsx(MatterDetail, { data, onBack: noop, openFile: noop, onContext: noop, viewScope: 'fixture' })],
-  ['事实筛选', jsx(ContextDetail, { context, sub: 'facts', onSub: noop, onBack: noop, onOpenMatter: noop, onQuote: noop, onTogglePending: noop })],
-  ['争点搜索', jsx(ContextDetail, { context, sub: 'issues', onSub: noop, onBack: noop, onOpenMatter: noop, onQuote: noop, onTogglePending: noop })],
-  ['待办', jsx(ContextDetail, { context, sub: 'pending', onSub: noop, onBack: noop, onOpenMatter: noop, onQuote: noop, onTogglePending: noop })],
+  ['事实筛选', jsx(ContextDetail, { context, sub: 'facts', onSub: noop, onBack: noop, onOpenMatter: noop, onQuote: noop, onTogglePending: noop, onToggleFact: noop })],
+  ['争点搜索', jsx(ContextDetail, { context, sub: 'issues', onSub: noop, onBack: noop, onOpenMatter: noop, onQuote: noop, onTogglePending: noop, onToggleFact: noop })],
+  ['待办', jsx(ContextDetail, { context, sub: 'pending', onSub: noop, onBack: noop, onOpenMatter: noop, onQuote: noop, onTogglePending: noop, onToggleFact: noop })],
   ['办案经验', jsx(PracticeDetail, { data: { metadata: { title: '合同证据整理经验', origin: { matter_name: '示例案件' } }, body: '核对交易记录时，应逐项记录材料来源与待核事项。',
     // 带一条关联依据：这张卡里的行是"卡内行底色铺满卡"的唯一实测样本。
     authorities: [{ id: 'a1', title: '关于举证责任分配的规定', type: 'statute', locator: '示例条文' }] }, onBack: noop, onSource: noop })],
@@ -78,7 +78,7 @@ const widePreview = `<section><h2>800px 宽栏阅读</h2>${['light', 'dark'].map
   const root = jsx('div', { className: 'cb-panel cb-workspace', 'data-cb-theme': theme,
     style: { ...PANEL_STYLE, '--page-gutter': pageGutter(800) + 'px', height: '100%', overflow: 'hidden' },
     children: [jsx(PanelStyles, {}), jsx(WorkspaceShell, { tab: 'context', matter, follow: { source: 'workspace' }, onChoose: noop, onRefresh: noop }),
-      jsx('div', { className: 'cb-scroll-body', children: jsx(ContextDetail, { context: wideContext, sub: 'facts', onSub: noop, onBack: noop, onOpenMatter: noop, onQuote: noop, onTogglePending: noop }) })] });
+      jsx('div', { className: 'cb-scroll-body', children: jsx(ContextDetail, { context: wideContext, sub: 'facts', onSub: noop, onBack: noop, onOpenMatter: noop, onQuote: noop, onTogglePending: noop, onToggleFact: noop }) })] });
   return `<div class="host wide ${theme}" data-page="800px 宽栏阅读">${render(root)}<div class="audit-rails" aria-hidden="true"><i style="left:24px">P</i><i style="left:40px">C</i><i style="left:56px">L</i></div></div>`;
 }).join('')}</section>`;
 const output = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, '../../../Agents/过程稿/casebench-native-metrics-20261003/preview.html');
@@ -98,7 +98,9 @@ const MEASURE_SELECTORS = {
   'surface-row': '.cb-content .cb-object-row',
   'surface-row-text': '.cb-content .cb-object-row > span',
   'surface-reading': '.cb-content .cb-reading-text',
-  'fact-text': '.cb-reading-item > .cb-reading-text',
+  // 事实行自 2026-10-09 起带核验复选框：控件落主轨（+2 居中槽），正文随控件后移到 Leading 轨。
+  'fact-check': '.cb-fact input',
+  'fact-text': '.cb-fact .cb-todo-title',
   'todo-check': '.cb-todo input',
   'todo-text': '.cb-todo-title',
   // 横向标签：选中态必须**实测**为透明底（用户两次指出「有黑色下划线就别再上灰底」）。

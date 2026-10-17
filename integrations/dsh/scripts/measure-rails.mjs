@@ -42,18 +42,18 @@ const EXPECT = {
   '案件详情': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page'],
     ['current-case-label', 'page'], ['current-case-meta', 'page'],
     ['section-row', 'page'], ['section-row-text', 'page'], ['artifact-title', 'page']],
-  '事实筛选': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page'], ['fact-text', 'page']],
+  '事实筛选': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page'], ['fact-check', 'checkbox'], ['fact-text', 'leading']],
   '待办': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page'], ['todo-check', 'checkbox'], ['todo-text', 'leading']],
   // 办案经验这张卡里的行：底色铺满整张卡（行盒落在页面轨 P），文字仍落在卡内容轨 P+16。
   '办案经验': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page'], ['page-title', 'page'],
     ['surface-reading', 'content'], ['surface-row', 'page'], ['surface-row-text', 'content']],
-  '800px 宽栏阅读': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page'], ['fact-text', 'page']],
+  '800px 宽栏阅读': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page'], ['fact-check', 'checkbox'], ['fact-text', 'leading']],
 };
 // 必须**不存在**的探针：分区行不得再被灰色卡片包住；案件详情不得再有页面级标题（重复）。
 const ABSENT = { '案件详情': ['section-row-in-card', 'page-title'], '事实筛选': ['page-title'], '待办': ['page-title'], '800px 宽栏阅读': ['page-title'] };
 const railAt = (gutter, rail) => gutter + { page: 0, checkbox: 2, 'page-8': -8, content: 16, leading: 32 }[rail];
 // 控件与行高的实测期望（2.0 §3.3 / §6.4 / §12）：标准控件 36px、复选框 20px、导航行 ≥40px。
-const SIZE = { search: [36, 36], 'todo-check': [16, 16], 'surface-row': [30, Infinity], 'bare-row-box': [48, 96],
+const SIZE = { search: [36, 36], 'todo-check': [16, 16], 'fact-check': [16, 16], 'surface-row': [30, Infinity], 'bare-row-box': [48, 96],
   'section-row': [48, 48], 'first-tab': [36, 36] };
 // 每个探针的字号/行高期望（2.0 §3.1 / §5.1 / §15 / §19）。字级错了与轨线错了同样算门禁失败。
 const TYPE = {

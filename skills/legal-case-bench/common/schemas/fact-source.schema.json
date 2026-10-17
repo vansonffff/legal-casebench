@@ -1,0 +1,281 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:casebench:fact-source:5.1",
+  "title": "Fact5.1登记输入；来源核对仅由Core产生",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "matter_id",
+    "entry_id",
+    "text",
+    "kind",
+    "source_party",
+    "sources"
+  ],
+  "properties": {
+    "matter_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "entry_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,80}$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "enum": [
+        "material_record",
+        "party_statement",
+        "user_statement"
+      ]
+    },
+    "source_party": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "issue_refs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^ISS-[0-9]{4,}$"
+      }
+    },
+    "dispute_status": {
+      "enum": [
+        "not_assessed",
+        "uncontested_in_current_record",
+        "disputed",
+        "conflicting_sources"
+      ]
+    },
+    "conflicts_with": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "supersedes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]{4}(-[0-9]{2})?(-[0-9]{2})?$"
+    },
+    "importance": {
+      "enum": [
+        "low",
+        "normal",
+        "high"
+      ]
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "required": [
+        "document_type",
+        "extraction_method"
+      ],
+      "properties": {
+        "document_type": {
+          "enum": [
+            "native_pdf",
+            "scanned_pdf",
+            "mixed_pdf",
+            "image",
+            "text",
+            "derived_excerpt",
+            "user_statement"
+          ]
+        },
+        "extraction_method": {
+          "enum": [
+            "native_text",
+            "ocr",
+            "manual",
+            "user_input"
+          ]
+        },
+        "relative_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "external_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "origin_role": {
+          "enum": [
+            "original",
+            "derived_excerpt"
+          ]
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "quote": {
+          "type": "string",
+          "minLength": 1
+        },
+        "locator": {
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "page": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "region": {
+              "type": "string"
+            },
+            "line": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "paragraph": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "statement_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "original_pointer": {},
+        "high_impact_fields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "source_check"
+            ]
+          },
+          {
+            "required": [
+              "history"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "document_type": {
+                "const": "user_statement"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "statement_ref"
+            ],
+            "not": {
+              "required": [
+                "relative_path"
+              ]
+            }
+          },
+          "else": {
+            "anyOf": [
+              {
+                "required": [
+                  "relative_path",
+                  "origin_role",
+                  "locator",
+                  "quote"
+                ]
+              },
+              {
+                "required": [
+                  "external_ref"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "source_check": {
+      "type": "object",
+      "required": [
+        "status",
+        "limitations"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "checked",
+            "pending",
+            "blocked"
+          ]
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "checked_against": {
+          "enum": [
+            "text_layer",
+            "original_text",
+            "page_image"
+          ]
+        },
+        "checked_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "checker": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "checked"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "checked_against",
+              "checked_at",
+              "checker"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

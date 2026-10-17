@@ -67,9 +67,9 @@ def _pointer_item(root: Path, item: object, kind: str) -> dict:
             "at": item.get("created_at") or item.get("finalized_at")}
 
 
-def _fact_view(record: object) -> dict:
+def _fact_view(record: object, root=None) -> dict:
     if not isinstance(record, dict):
-        return {"fact_id": None, "text": None, "kind": None, "material_grade": None,
+        return {"fact_id": None, "text": None, "kind": None, "material_grade": None, "dispute_status": "not_assessed",
                 "verification": None, "source_party": None, "sources": [],
                 "conflicts_with": [], "supersedes": [], "degraded": True}
     verification = record.get("verification")
@@ -80,11 +80,15 @@ def _fact_view(record: object) -> dict:
         verification_view = {"form": "legacy_string", "status": verification.strip()}
     else:
         verification_view = None
+    from fact_source import effective_source
+    source_values = _as_list(_first(record, FACT_SOURCE_KEYS))
     text = _first(record, FACT_TEXT_KEYS)
     return {"fact_id": _fact_ref(record), "text": text, "kind": record.get("kind"),
             "material_grade": record.get("material_grade"), "verification": verification_view,
+            "dispute_status": record.get("dispute_status", "not_assessed"),
             "source_party": record.get("source_party"),
-            "sources": _as_list(_first(record, FACT_SOURCE_KEYS)),
+            "sources": source_values,
+            "source_checks": [effective_source(v, root) for v in source_values],
             "conflicts_with": _as_list(record.get("conflicts_with")),
             "supersedes": _as_list(record.get("supersedes")),
             "degraded": text is None or record.get("kind") in (None, "legacy_unclassified")}
@@ -125,6 +129,8 @@ def _issue_view(record: object) -> dict:
             "fact_refs": _issue_fact_refs(record),
             "research_refs": _as_list(record.get("research_refs")),
             "analysis_refs": _as_list(record.get("analysis_refs")),
+            "workpaper_amendments": _as_list(record.get("workpaper_amendments")),
+            "research_sync_required": bool(record.get("source_review", {}).get("required")),
             "display_id": record.get("id"),
             # `note` 不在 State v4 契约里（契约只有 current_position），但真实案件的办案记录
             # 大多写在这里（实测 5 案 17 条争点，current_position.summary 全为空、note 全有内容）。
@@ -151,10 +157,13 @@ def _semantic_projection(state: dict, facts: list[dict], issues: list[dict], pen
     "状态已变化"；这里只取身份与三类条目的语义内容，同一状态稳定得到同一哈希。
     """
 
+    from fact_source import semantic_sources
     return {
         "matter_id": state.get("matter_id"),
         "facts": sorted([{"fact_id": item["fact_id"], "text": item["text"], "kind": item["kind"],
-                          "material_grade": item["material_grade"], "sources": item["sources"],
+                          "material_grade": item["material_grade"], "sources": semantic_sources(item["sources"]),
+                          "dispute_status": item.get("dispute_status", "not_assessed"),
+                          "source_checks": semantic_sources(item.get("source_checks", [])),
                           "verification": item["verification"], "source_party": item["source_party"],
                           "supersedes": item["supersedes"], "conflicts_with": item["conflicts_with"]}
                          for item in facts], key=lambda item: str(item["fact_id"])),
@@ -166,7 +175,9 @@ def _semantic_projection(state: dict, facts: list[dict], issues: list[dict], pen
                            "counterarguments": item["counterarguments"],
                            "evidence_gaps": item["evidence_gaps"],
                            "next_actions": item["next_actions"],
-                           "note": item["note"]}
+                           "note": item["note"],
+                           "workpaper_amendments": item.get("workpaper_amendments", []),
+                           "research_sync_required": item.get("research_sync_required", False)}
                           for item in issues], key=lambda item: str(item["issue_id"])),
         "pending_items": sorted([{"item_id": item["item_id"], "title": item["title"], "status": item["status"],
                                   "issue_ref": item["issue_ref"], "due": item["due"]}
@@ -198,8 +209,10 @@ def _context_view(case_dir: Path) -> dict:
     """只读案件上下文：三类条目 + 计数 + 读取时间 + 规范化状态哈希。"""
 
     root, document, state = load_matter_state(case_dir, strict=False)
+    from memory_contract import assert_ready
+    assert_ready(root)
     facts_raw, issues_raw, pending_raw = _collections(state)
-    facts = [_fact_view(record) for record in facts_raw]
+    facts = [_fact_view(record, root) for record in facts_raw]
     issues = [_issue_view(record) for record in issues_raw]
     pending = [_pending_view(record) for record in pending_raw]
     projection = _semantic_projection(state, facts, issues, pending)
@@ -222,8 +235,10 @@ def _issue_snapshot(case_dir: Path, issue_id: str) -> dict:
     """单条争点的自包含引用快照；只带成果指针，不复制报告正文。"""
 
     root, document, state = load_matter_state(case_dir, strict=False)
+    from memory_contract import assert_ready
+    assert_ready(root)
     facts_raw, issues_raw, pending_raw = _collections(state)
-    facts = [_fact_view(record) for record in facts_raw]
+    facts = [_fact_view(record, root) for record in facts_raw]
     issues = [_issue_view(record) for record in issues_raw]
     pending = [_pending_view(record) for record in pending_raw]
     target = next((item for item in issues if item["issue_id"] == issue_id), None)
@@ -234,7 +249,7 @@ def _issue_snapshot(case_dir: Path, issue_id: str) -> dict:
     related_facts = []
     for reference in target["fact_refs"]:
         record = facts_by_ref.get(str(reference))
-        related_facts.append(_fact_view(record) if record is not None else
+        related_facts.append(_fact_view(record, root) if record is not None else
                              {"fact_id": str(reference), "text": None, "kind": None, "material_grade": None,
                               "verification": None, "source_party": None, "sources": [],
                               "conflicts_with": [], "supersedes": [], "degraded": True, "missing": True})
@@ -308,6 +323,8 @@ def _events(proceedings: list) -> list[dict]:
 
 def matter_view(case_dir: Path) -> dict:
     root, document, state = load_matter_state(case_dir, strict=False)
+    from memory_contract import assert_ready
+    assert_ready(root)
     warnings = validate_matter(root)
     proceedings = state.get("proceedings", [])
     authorities = state.get("authority_refs", [])
@@ -332,7 +349,7 @@ def matter_view(case_dir: Path) -> dict:
               "represented_party": document.get("engagement", {}).get("represented_party"),
               "stage": document.get("procedure", {}).get("stage"), "path": str(root)}
     facts_raw, issues_raw, pending_raw = _collections(state)
-    facts = [_fact_view(record) for record in facts_raw]
+    facts = [_fact_view(record, root) for record in facts_raw]
     issues = [_issue_view(record) for record in issues_raw]
     pending = [_pending_view(record) for record in pending_raw]
     unfinished = [item for item in pending if str(item["status"] or "").strip().lower()
@@ -398,10 +415,23 @@ def main(argv: list[str] | None = None) -> int:
     resolve_context = commands.add_parser("resolve-context")
     resolve_context.add_argument("--start", required=True)
     resolve_context.add_argument("--boundary", required=True)
+    for name in ("memory-overview", "memory-issue"):
+        part = commands.add_parser(name)
+        part.add_argument("--case-dir", required=True)
+        if name == "memory-issue":
+            part.add_argument("--issue-id", required=True)
     for name in ("quote-issue", "reference"):
         part = commands.add_parser(name)
         part.add_argument("--case-dir", required=True)
         part.add_argument("--issue-id", required=True)
+    for name in ("method-list", "method-search", "method-show"):
+        part = commands.add_parser(name)
+        part.add_argument("--root", required=True)
+        if name == "method-show":
+            part.add_argument("--id", required=True)
+        else:
+            part.add_argument("--query", default="")
+            part.add_argument("--limit", type=int, default=10)
     for name in ("practice-list", "practice-show"):
         part = commands.add_parser(name)
         part.add_argument("--root", required=True)
@@ -409,7 +439,15 @@ def main(argv: list[str] | None = None) -> int:
             part.add_argument("--id", required=True)
     args = parser.parse_args(argv)
     try:
-        if args.command == "workspace":
+        if args.command in ("memory-overview", "memory-issue"):
+            from memory import context as memory_context
+            result = memory_context(Path(args.case_dir).expanduser(), getattr(args, "issue_id", None))
+        elif args.command in ("method-list", "method-search", "method-show"):
+            from methodology import search as method_search, show as method_show
+            root = Path(args.root).expanduser()
+            value = method_show(root, args.id) if args.command == "method-show" else method_search(root, args.query, args.limit)
+            result = {"view_version": VIEW_VERSION, **value}
+        elif args.command == "workspace":
             result = workspace_view(Path(args.root).expanduser().resolve())
         elif args.command == "matter":
             result = matter_view(Path(args.case_dir).expanduser())
@@ -431,7 +469,7 @@ def main(argv: list[str] | None = None) -> int:
             result = {"view_version": VIEW_VERSION, **show_note(Path(args.root).expanduser().resolve(), args.id)}
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
         return 0
-    except (MatterError, OSError, ValueError, TypeError) as exc:
+    except (MatterError, OSError, ValueError, TypeError, RuntimeError) as exc:
         print(json.dumps({"view_version": VIEW_VERSION, "error": str(exc)}, ensure_ascii=False))
         return 2
 

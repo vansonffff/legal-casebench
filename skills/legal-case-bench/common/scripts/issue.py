@@ -14,6 +14,7 @@ from pathlib import Path
 
 from matter_io import (
     ISSUE_ID_PATTERN,
+    SHORT_TITLE_LIMIT,
     MatterError,
     load_matter_state,
     new_issue,
@@ -74,6 +75,7 @@ def add_issue(args: argparse.Namespace) -> None:
         allocated,
         args.title,
         category=args.category or "",
+        short_title=args.short_title or "",
         status=args.status,
         actor=args.actor,
     )
@@ -97,20 +99,35 @@ def rename_issue(args: argparse.Namespace) -> None:
     case_dir = Path(args.case_dir).expanduser()
     root, state, state_path = _load(case_dir)
     _require_issue_id(args.issue_id)
-    _find(_issues_of(state), args.issue_id)
-    if args.title.strip() == args.issue_id:
+    current = _find(_issues_of(state), args.issue_id)
+    title = (args.title or "").strip()
+    short = None if args.short_title is None else args.short_title.strip()
+    if not title and short is None:
+        raise MatterError("rename 需要 --title 或 --short-title 至少一项")
+    if title == args.issue_id:
         raise MatterError("Issue title 不得与 issue_id 相同")
+    if short:
+        if len(short) > SHORT_TITLE_LIMIT:
+            raise MatterError(f"Issue short_title 不得超过 {SHORT_TITLE_LIMIT} 字")
+        if short == args.issue_id:
+            raise MatterError("Issue short_title 不得与 issue_id 相同")
+    if not title and short == (current.get("short_title") or "").strip():
+        raise MatterError("短名与现值相同，无需修改")
     stamp = now_timestamp()
 
     def apply(data: dict) -> None:
         issue = _find(_issues_of(data), args.issue_id)
-        issue["title"] = args.title.strip()
+        if title:
+            issue["title"] = title
+        if short is not None:
+            issue["short_title"] = short
         issue["updated_at"] = stamp
 
     mutate(state_path, args.actor, f"rename-{args.issue_id}", apply)
     print(
         json.dumps(
-            {"status": "renamed", "issue_id": args.issue_id, "matter_root": str(root)},
+            {"status": "renamed", "issue_id": args.issue_id,
+             "title": title or None, "short_title": short, "matter_root": str(root)},
             ensure_ascii=False,
         )
     )
@@ -182,6 +199,7 @@ def _parser() -> argparse.ArgumentParser:
     create.add_argument("--case-dir", required=True)
     create.add_argument("--title", required=True)
     create.add_argument("--category", default="")
+    create.add_argument("--short-title", default="", help=f"底稿标题用短名，不超过 {SHORT_TITLE_LIMIT} 字；不自动截取标题")
     create.add_argument("--status", default="active")
     create.add_argument("--issue-id", default="", help="仅用于显式补齐编号；已存在则拒绝")
     create.add_argument("--actor", required=True, choices=ACTORS)
@@ -190,7 +208,8 @@ def _parser() -> argparse.ArgumentParser:
     rename = commands.add_parser("rename", help="修改 Issue 标题（issue_id 不变）")
     rename.add_argument("--case-dir", required=True)
     rename.add_argument("--issue-id", required=True)
-    rename.add_argument("--title", required=True)
+    rename.add_argument("--title", default="", help="新标题；与 --short-title 至少给一个")
+    rename.add_argument("--short-title", default=None, help=f"新短名；不超过 {SHORT_TITLE_LIMIT} 字，传空串可清除")
     rename.add_argument("--actor", required=True, choices=ACTORS)
     rename.set_defaults(handler=rename_issue)
 

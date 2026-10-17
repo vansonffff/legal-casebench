@@ -66,8 +66,8 @@ test('案件上下文：引用标识短且自足，标签顺序与退化显示�
   // vm 里构造的数组原型与宿主不同，比较前先归一为宿主数组。
   const outer = Array.from(outerTabs, (entry) => Array.from(entry));
   const inner = Array.from(subTabs, (entry) => Array.from(entry));
-  assert.deepEqual(outer.map(([id]) => id), ['cases', 'practice', 'context']);
-  assert.deepEqual(outer.map(([, title]) => title), ['案件', '办案经验', '案件上下文']);
+  assert.deepEqual(outer, [], '移除外层入口Tab');
+
   assert.deepEqual(inner.map(([, title]) => title), ['事实', '争点', '待办']);
 
   const context = { matter: { id: 'matter-1', name: '示例案件', path: '/virtual/别名目录' }, state_hash: 'a'.repeat(64) };
@@ -173,7 +173,7 @@ test('选择案件不自动切标签：案件详情必须留在「案件」标�
   // 案件列表点击原本展开的是案件详情（关联案件、最近工作、已定稿/法条/案例入口）。
   // 为「默认进上下文」而自动切标签会吃掉这条路径——已在真实浏览器上踩过一次，这里钉住。
   assert.equal(matterSelectionTab(), 'cases');
-  assert.equal(Array.from(outerTabs, (e) => Array.from(e)).find(([id]) => id === 'cases')[1], '案件');
+  assert.equal(outerTabs.length, 0);
   // 客户端源码里也不得在选案路径上出现 setTab('context')。
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8');
   const chooseMatterBody = source.slice(source.indexOf('async function chooseMatter'),
@@ -217,12 +217,12 @@ test('案件上下文必须同时给出「回案件列表」和「看案件详�
     source.indexOf('function WorkspaceShell'));
 
   // 两个出口的文案与目标必须一一对应：入口一回列表，入口二打开案件详情。
-  assert.ok(contextDetail.includes("onClick: onBack, children: '← 案件列表'"),
-    '上下文缺少「← 案件列表」出口');
-  assert.ok(/onOpenMatter && jsx\('button'.*children: '案件详情 ›'/.test(contextDetail),
-    '上下文缺少「案件详情 ›」出口');
+  assert.ok(contextDetail.includes("onClick: onBack, children: '← 案件资料'"),
+    '上下文缺少「← 案件资料」出口');
+  assert.ok(/onOpenMatter && jsx\('button'.*children: '律师工作底稿 ›'/.test(contextDetail),
+    '上下文缺少「律师工作底稿 ›」出口');
   assert.ok(/onOpenMatter: matter \? openContextMatter : null/.test(source),
-    '「案件详情 ›」未接到打开详情的实现');
+    '「律师工作底稿 ›」未接到打开详情的实现');
   // 打开详情就是把该案件读成 detail，由既有 MatterDetail 分支渲染；详情里的「← 返回」清空 detail 即回到上下文。
   const openBody = source.slice(source.indexOf('async function openContextMatter'),
     source.indexOf('async function chooseMatter'));
@@ -230,7 +230,7 @@ test('案件上下文必须同时给出「回案件列表」和「看案件详�
   assert.ok(/context\?\.matter\?\.path \|\| matter\?\.path/.test(openBody), 'openContextMatter 应取上下文或面板案件的目录');
   // 回归钉子：不得再用 "有没有详情可回" 决定文案或第二个入口是否存在。
   // 进入上下文时 detail 必为 null（choose 与 goContext 都清），那样两个入口会退化成一个，
-  // 实测结果就是只剩「← 案件列表」，案件详情再也回不去。
+  // 实测结果就是只剩「← 案件资料」，案件详情再也回不去。
   // 只查代码形态（注释里保留旧写法名以便追溯）：
   assert.ok(!/const hasMatterDetail|hasMatterDetail \?/.test(source),
     '返回文案/第二个入口不得再依赖 hasMatterDetail（会退化成只有一个出口）');
@@ -281,7 +281,7 @@ test('上下文里的只读行不可交互，切小标签不残留上一条争�
     '不得再渲染无动作的空按钮');
   // 切小标签必须清掉已选争点：否则窄栏下标签已切到「事实」，正文还是争点详情（已在真实浏览器复现）。
   // 筛选状态同时重置，否则切到「事实」还带着「待办」的筛选。
-  assert.ok(/onClick: \(\) => \{ setSelectedId\(null\); setFactFilter\(\{ verification: 'all', kind: 'all' \}\); setPendingFilter\('all'\); setIssueQuery\(''\); onSub\(id\); \}/.test(contextDetail),
+  assert.ok(/useEffect\(\(\) => \{ setSelectedId\(null\); setFactFilter/.test(contextDetail) && /\[sub, context\.matter\?\.id\]/.test(contextDetail),
     '切小标签时应清空已选争点并重置筛选');
   // 「重新读取」面板内只有标题行右上角一个（用户 2026-10-03 要求；设置页另有其一，不在此列）：
   // 它在上下文页同样重读上下文（refresh('context')），子页内不得再有第二个。
@@ -440,9 +440,9 @@ test('标签不铺灰底、当前案件是主信息、卡片规格一致', async
     '标签的伪元素也不得用来画选中块');
   // 真正的坑：通用 hover/active 规则的选择器比标签那条更长（(0,4,1) vs (0,3,0)），两条都 !important
   // 时按优先级定胜负，后补一条 transparent 盖不住 —— 必须在源头 :not() 掉，否则"鼠标放上去才冒灰底"。
-  assert.ok(/\.cb-panel button:not\(:disabled\):not\(\.cb-primary\):not\(\.cb-tab\):hover,/.test(source),
+  assert.ok(/\.cb-panel button:not\(:disabled\):not\(\.cb-primary\):not\(\.cb-tab\):not\(\.cbw-tab\):not\(\[role="tab"\]\):not\(\.cb-quiet-nav\):hover,/.test(source),
     '通用 hover 必须在源头排除 .cb-tab');
-  assert.ok(/\.cb-panel button:not\(:disabled\):not\(\.cb-primary\):not\(\.cb-tab\):active \{/.test(source),
+  assert.ok(/\.cb-panel button:not\(:disabled\):not\(\.cb-primary\):not\(\.cb-tab\):not\(\.cbw-tab\):not\(\[role="tab"\]\):not\(\.cb-quiet-nav\):active \{/.test(source),
     '通用 active 必须在源头排除 .cb-tab');
   assert.ok(/\.cb-panel summary:not\(\.cb-current-summary\):hover \{/.test(source),
     '通用 hover 必须在源头排除「当前案件」信息行');
@@ -489,7 +489,7 @@ test('标签不铺灰底、当前案件是主信息、卡片规格一致', async
   assert.ok(/jsx\('span', \{ style: \{ \.\.\.H3, fontWeight: 400, display: 'block' \}, children: title \}\)/.test(source),
     '成果条目应为常规字重');
   // 标签 14/22、6px 纵向内边距 + 2px 下划线 = 36px（QUIET 的 7px 会让它变 38px，必须显式写）。
-  assert.equal([...source.matchAll(/borderRadius: 0, padding: '6px 0'/g)].length, 2, '两处标签行都要显式定 36px 高');
+  assert.equal([...source.matchAll(/borderRadius: 0, padding: '6px 0'/g)].length, 1, '上下文标签行显式定36px高，外层入口行已删除');
 });
 
 test('空闲时不重绘：只依赖原始值，且只读结果相同不落库', async () => {
@@ -540,8 +540,8 @@ test('待办：已完成用 500、未完成 400；复选框写回与筛选同口
 
   assert.ok(/const head = jsxs\('div', \{ style: \{ \.\.\.HEAD_STICKY, marginBottom: 12 \}/.test(contextDetail),
     '上下文的页头块应吸顶');
-  assert.ok(contextDetail.indexOf('...subTabs.map') > contextDetail.indexOf('const head'),
-    '小标签行应在吸顶头块内');
+  assert.ok(source.includes('contextActive && ContextTabs({ sub, onSub, context })'),
+    '上下文小标签应位于公共标题下方');
   assert.ok(/const subTabs = \[/.test(source), '缺少小标签定义');
 });
 
@@ -604,4 +604,86 @@ test('最近工作与子页成果：整行单击打开，不再渲染独立「�
   assert.ok(/function ArtifactRow\(/.test(source), '成果条目应统一走 ArtifactRow');
   assert.ok(/if \(!path\) return jsx\('div'/.test(source), '无 path 的条目应保持只读行');
   assert.ok(/jsx\(HoverRow, \{ onClick: \(\) => onOpen\(path\)/.test(source), '有 path 的条目应整行可点');
+});
+
+/**
+ * 面板样式表必须自带归属标记（2026-10-09 复现的内核机制）。
+ *
+ * 内核 `claimStyles` 在任一模块 materialize 时认领所有 `style:not([data-plugin])`，
+ * 打上**那个模块的 id**；该模块被 replace / invalidate / prune 时，
+ * `removeOwnedStyles(id)` 按 `style[data-plugin=<id>]` 把它删掉。
+ * 本样式表由 React 在**本插件 materialize 之后**才进 DOM，因此未标记时会被
+ * **下一个 materialize 的无关模块**认领，并随那个模块的裁剪一起消失 ——
+ * 面板还挂在右栏，但整屏裸奔（UA 默认 `▶`、省略号失效、灰卡与 `›` 消失）。
+ *
+ * 本用例只做**结构断言**（不断言 DOM 行为）：DOM 层面的复现与修复验证在
+ * `scripts/probe-style-ownership.mjs` 里用真实 Chromium + 内核自身源码跑。
+ * 这里钉住的是"属性不许再被摘掉"，这也是回退时最先被改动的地方。
+ */
+test('面板样式表自带 data-plugin 归属标记，不只依赖 data-plugin-css', async () => {
+  let client;
+  const jsx = (type, props) => ({ type, props: props || {} });
+  const React = { Component: class {}, useState: (v) => [v, () => {}], useRef: (v) => ({ current: v }), useEffect: () => {} };
+  vm.runInNewContext(await readFile(new URL('../client.js', import.meta.url), 'utf8'), {
+    window: { __ModuleLoader__: { load: ({ factory }) => { client = factory((name) => name === 'react' ? React : { jsx, jsxs: jsx }); } } },
+  });
+  const element = client.uiHelpers.PanelStyles({});
+  assert.equal(element.type, 'style');
+  // 归属属性：内核按它决定删不删。`data-plugin-css` 只是回读用的清单标签，**不构成归属**。
+  assert.equal(element.props['data-plugin'], 'dsh-legal-casebench',
+    'PanelStyles 必须自带 data-plugin，否则会被无关模块认领并在其被裁剪时删除');
+  assert.equal(element.props['data-plugin-css'], 'dsh-legal-casebench/panel.css');
+  assert.ok(String(element.props.children).includes('.cb-panel'), '样式表正文应为 PANEL_CSS');
+
+  // 负向对照：源码里不得再有"裸 <style>"这种回退写法。
+  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8');
+  assert.ok(!/jsx\('style', \{ children: PANEL_CSS \}\)/.test(source),
+    '不得回退成不带归属标记的 <style>');
+});
+
+/**
+ * 事实核验勾选框（用户 2026-10-09 要求）。
+ *
+ * 口径由用户当场确认：勾选 → `verified`，取消 → `unverified`；带限定语的已核验事实
+ * （属当事人陈述 / 证明范围有限 / 本次读取未见原件……）取消时**先二次确认**，
+ * 原值由 Core 写进该事实 history。这里钉住界面侧不许把这些语义悄悄压平。
+ */
+test('事实行带核验复选框：勾选态与筛选同口径，限定语取消需确认', async () => {
+  let client;
+  const jsx = (type, props) => ({ type, props: props || {} });
+  const React = { Component: class {}, useState: (v) => [v, () => {}], useRef: (v) => ({ current: v }), useEffect: () => {} };
+  vm.runInNewContext(await readFile(new URL('../client.js', import.meta.url), 'utf8'), {
+    window: { __ModuleLoader__: { load: ({ factory }) => { client = factory((name) => name === 'react' ? React : { jsx, jsxs: jsx }); } } },
+  });
+  const uiHelpers = client.uiHelpers;
+  const { factVerificationGroup } = uiHelpers;
+  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8');
+
+  // 勾选态与筛选必须同一口径，否则会出现"筛到已核验但没勾"的自相矛盾。
+  assert.ok(/const factVerificationChecked = \(value\) => factVerificationGroup\(value\?\.status\) === 'verified'/.test(source),
+    '勾选态必须复用 factVerificationGroup，不得另写一套判定');
+  // 只有 verified* 前缀算已核验；限定语同样是"已核验"。
+  assert.equal(factVerificationGroup('verified'), 'verified');
+  assert.equal(factVerificationGroup('verified_as_party_statement'), 'verified');
+  assert.equal(factVerificationGroup('verified_with_limited_proposition'), 'verified');
+  assert.equal(factVerificationGroup('verified; original_not_seen_in_current_read'), 'verified');
+  assert.equal(factVerificationGroup('unverified'), 'unverified');
+  assert.equal(factVerificationGroup('pending'), 'unverified');
+
+  // 限定语判定：已核验、但不是朴素的 verified。
+  assert.ok(/function factVerificationQualified\(/.test(source), '缺少限定语判定函数');
+  assert.ok(/return factVerificationChecked\(value\) && status !== 'verified'/.test(source),
+    '限定语判定应为「已勾选但不是朴素 verified」');
+
+  // 写回只走两条规范状态；且必须携带 confirm 二次确认（限定语取消路径）。
+  assert.ok(/remote\.setFactVerification\(\{[\s\S]*?status: done \? 'verified' : 'unverified'/.test(source),
+    '复选框应写回规范状态值 verified/unverified');
+  assert.ok(/globalThis\.confirm\?\.\(/.test(source), '限定语取消前应有二次确认');
+  assert.ok(/busy === fact\.fact_id/.test(source), '写入中的事实应禁用复选框');
+
+  // 事实行与待办行共用同一套前导列网格（§0.6 同类 Row 固定 slot 与 gap）。
+  assert.ok(/className: 'cb-todo cb-reading-item cb-fact'/.test(source),
+    '事实行应复用 cb-todo 网格，避免两页正文轨差一列');
+  assert.ok(typeof uiHelpers.FactRow === 'function' && typeof uiHelpers.FactCheck === 'function',
+    'FactRow / FactCheck 应可从 uiHelpers 取到（预览与门禁要用）');
 });

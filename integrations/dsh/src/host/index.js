@@ -29,9 +29,12 @@ export const Config = Schema.object({
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const skillRoot = resolve(packageRoot, 'dist/skill');
 const viewScript = resolve(skillRoot, 'scripts/casebench_view.py');
-// 待办状态写回是面板唯一的写通道；其余脚本只读。
+// 原有待办、事实接口兼容保留；底稿协作写入另经Core事务处理。
 const pendingScript = resolve(skillRoot, 'scripts/pending.py');
+const factScript = resolve(skillRoot, 'scripts/fact.py');
 const ISSUE_ID = /^ISS-\d{4,}$/;
+// 事实编号两种形态并存：规范 FACT-0001 与存量旧式 F-001（与 Core 读侧同口径）。
+const FACT_ID = /^(?:FACT-\d{4,}|F-\d+)$/;
 /** 展开消息的来源标识：用来在会话日志里认出自己注入的消息（time-context 同法）。 */
 const REFERENCE_SOURCE_KIND = 'casebench-reference';
 /** 展开正文末尾的锚点，幂等判断读它。 */
@@ -132,6 +135,25 @@ export class CaseBenchService extends TypertRemoteService {
       return value;
     };
 
+    // 底稿所有读写均经Core，Client不直接碰文件。参数以JSON传递，不经过shell。
+    const collaborate = async (command, args) => {
+      const matterPath = await matterPathOf(args?.sessionId, args?.matterPath);
+      const script = resolve(skillRoot, 'scripts/workpaper_collab.py');
+      const values = ['--case-dir', matterPath];
+      if (command === 'read' || command === 'resource') {
+        if (args?.path) values.push('--path', String(args.path));
+      } else {
+        if (!args?.payload || typeof args.payload !== 'object') throw new Error('缺少底稿修改参数');
+        values.push('--input-json', JSON.stringify(args.payload));
+      }
+      return invokeScript(python, script, command, values);
+    };
+    this.remoteWorkpaperRead = (args) => collaborate('read', args);
+    this.remoteWorkpaperEdit = (args) => collaborate('edit', args);
+    this.remoteWorkpaperSync = (args) => collaborate('reconcile', args);
+    this.remoteWorkpaperRequest = (args) => collaborate('request', args);
+    this.remoteWorkpaperDecide = (args) => collaborate('decide', args);
+    this.remoteWorkpaperResource = (args) => collaborate('resource', args);
     this.remoteStatus = async function remoteStatus() {
       const manifest = JSON.parse(await readFile(resolve(skillRoot, 'skill.yaml'), 'utf8').catch(() => '{}'));
       return { root, extraRoots, coreVersion: manifest.version || '4.0.0', skillRoot };
@@ -214,7 +236,7 @@ export class CaseBenchService extends TypertRemoteService {
       if (!args || typeof args.id !== 'string' || !/^PN-\d{6,}$/.test(args.id)) throw new Error('Practice Note ID 无效');
       return invoke(python, 'practice-show', ['--root', root, '--id', args.id]);
     };
-    // 面板唯一的写通道：待办状态写回。案件目录先过会话边界与 Matter 身份校验，
+    // 面板仅有的两条写通道之一：待办状态写回。案件目录先过会话边界与 Matter 身份校验，
     // 状态只接受规范值；真正的落盘保护（锁、基线哈希、身份预检）在 Core 的 pending.py。
     this.remoteSetPendingStatus = async function remoteSetPendingStatus(args) {
       const matterPath = await matterPathOf(args?.sessionId, args?.matterPath);
@@ -224,6 +246,23 @@ export class CaseBenchService extends TypertRemoteService {
       if (status !== 'open' && status !== 'completed') throw new Error('待办状态只支持 open/completed');
       return invokeScript(python, pendingScript, 'update-status',
         ['--case-dir', matterPath, '--item-id', itemId, '--status', status, '--actor', 'dsh']);
+    };
+    // 另一条写通道：事实核验状态写回。只改 verification，不改事实正文
+    // （内容修正仍须由 Agent 侧新增事实 + supersedes 登记）；落盘保护在 Core 的 fact.py。
+    this.remoteSetFactVerification = async function remoteSetFactVerification(args) {
+      const matterPath = await matterPathOf(args?.sessionId, args?.matterPath);
+      const factId = String(args?.factId || '').trim();
+      if (!FACT_ID.test(factId)) throw new Error('事实编号无效；格式为 FACT-0001');
+      const status = String(args?.status || '');
+      // 只接受两态：限定语组合编码是 Agent 侧核验结论，不由面板勾选产生。
+      if (status !== 'verified' && status !== 'unverified') throw new Error('核验状态只支持 verified/unverified');
+      const values = ['--case-dir', matterPath, '--fact-id', factId, '--status', status, '--actor', 'dsh'];
+      const method = String(args?.method || '').trim();
+      if (method) {
+        if (/[\r\n]/.test(method) || method.length > 500) throw new Error('核验方式说明无效');
+        values.push('--method', method);
+      }
+      return invokeScript(python, factScript, 'update-verification', values);
     };
   }
 }
@@ -303,6 +342,10 @@ function expansionText(matterName, snapshot) {
     `状态：${issue.status || '状态待确认'}${issue.category ? `　类别：${issue.category}` : ''}`,
   ];
   if (issue.current_position?.summary) lines.push(`当前立场：${issue.current_position.summary}`);
+  if (issue.workpaper_amendments?.length) {
+    lines.push('当前底稿调整（保留详细研究，需同步）：');
+    for (const item of issue.workpaper_amendments.slice(-8)) lines.push(`${item.block_id}：${String(item.text || '').slice(0, 4000)}`);
+  }
   // 只在该争点确实登记了立场摘要时才说确信度：否则"未评估"会被误读成"立场把握不明"。
   if (issue.current_position?.summary && issue.current_position?.confidence) {
     lines.push(`确信度：${issue.current_position.confidence}`);

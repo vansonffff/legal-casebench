@@ -74,6 +74,7 @@ Issue 是 Matter 下的关系中心，稳定身份是 `issue_id`（标题可改�
 {
   "issue_id": "ISS-0001",
   "title": "消费者购房人权利与建设工程价款优先权冲突",
+  "short_title": "购房人权利",
   "status": "active",
   "category": "priority-conflict",
   "fact_refs": ["FACT-0001"],
@@ -90,6 +91,11 @@ Issue 是 Matter 下的关系中心，稳定身份是 `issue_id`（标题可改�
 
 - 编号规则：`ISS-\d{4,}`；不复用、不回收已删除编号；创建时取「当前最大编号」与「高水位」中的较大者加一。
 - `title == issue_id` 被禁止，因为标题未来可以修改。
+- `short_title` 是**展示用短名**，用于总底稿的分组标题（如 `ISS-0001｜购房人权利`），使往下读时不必回头查编号是什么。它不是身份、不参与任何引用，`issue_id` 仍是唯一稳定身份。
+  - 不超过 `SHORT_TITLE_LIMIT`（24）字；不得等于 `issue_id`；可空。
+  - **不自动从标题截取**：实测标题截断会产出 `本案与`（3 字）、`即便2014`、`三港公司` 这类废名。
+  - 未登记短名时，底稿回退显示完整标题——宁可长一点，也不能只留一个读不懂的编号。
+  - 维护：`issue.py add --short-title`、`issue.py rename --short-title`（`--title` 与 `--short-title` 至少给一项）。
 - 引用按前缀归属：`FACT-`/`F-` → `fact_refs`，`RA-`/`RES-` → `research_refs`，`AA-`/`ANA-` → `analysis_refs`。
   检索成果与专项分析**不得**被写成事实。
 - 维护入口：`scripts/issue.py add|rename|link|list`。该入口只服务 State v4；旧 state 返回 `LegacyMatterNeedsMigration`。
@@ -128,3 +134,13 @@ dangling 只告警：成果尚未登记不等于状态损坏。
 ## 状态域
 
 案件状态、任务状态和文稿状态彼此独立。定稿不自动结案；结案依据用户指示或正式结案材料。
+
+
+## 可选 Memory v1 扩展（5.0 开发版）
+
+State v4 不升版。顶层 `memory` 与 Issue `memory` 仅由显式新记忆流程添加；旧案读取不补字段。详细研判正文放 ISS Markdown，State 仅保存路径／hash／短摘要／来源索引／确认记录。候选不能提高事实核验状态。多文件提交及恢复通过 `memory.py`，仍复用同一 Matter 锁、身份预检、CAS 与原子写；prepared 未完成时拒绝新的 State commit，先恢复。执行协议见 `case-memory.md`。
+
+
+## 5.1 来源核对与办案底稿
+
+涉及 Fact 来源、扫描件风险及五部分底稿时，读取 `fact-source-5.1.md`。 旧 verification 不升级来源核对；AI 可实际核对原件记载并自动登记，但不确认实体真实性或律师立场。新记忆使用五部分，旧稿先 preview/diff；人工编辑冲突保留原文并待合并。
