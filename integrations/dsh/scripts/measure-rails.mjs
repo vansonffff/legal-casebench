@@ -34,18 +34,21 @@ const measured = JSON.parse(found[1].replaceAll('&quot;', '"').replaceAll('&amp;
 
 // 每个页面的量测期望：探针名 → 轨线（page = P，content = P+16，leading = P+32，page-8 = Surface Bleed 外扩）。
 const EXPECT = {
-  '案件列表': [['first-tab', 'page'], ['shell-title', 'page'], ['current-case-label', 'page'], ['search', 'page'], ['bare-row-box', 'page-8'], ['bare-row-text', 'page'], ['case-meta', 'page']],
+  '案件列表': [['shell-title', 'page'], ['current-case-label', 'page'], ['search', 'page'], ['bare-row-box', 'page-8'], ['bare-row-text', 'page'], ['case-meta', 'page']],
   // 未选择案件：同一套标题格式（「当前案件：待选择」+ 一行小字），轨线必须与选择后一致。
-  '未选择案件': [['first-tab', 'page'], ['shell-title', 'page'], ['current-case-label', 'page'], ['current-case-meta', 'page'], ['search', 'page'], ['bare-row-box', 'page-8'], ['bare-row-text', 'page'], ['case-meta', 'page']],
+  '未选择案件': [['shell-title', 'page'], ['current-case-label', 'page'], ['current-case-meta', 'page'], ['search', 'page'], ['bare-row-box', 'page-8'], ['bare-row-text', 'page'], ['case-meta', 'page']],
   // 案件详情这一页：分区不做灰卡（分区行是裸行、底色外扩 8px），页面本身不再重复写案件标题
   // ——标题与阶段身份由面板顶部的「当前案件」一行承担。
-  '案件详情': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page'],
+  '案件详情': [['shell-title', 'page'], ['breadcrumb', 'page'],
     ['current-case-label', 'page'], ['current-case-meta', 'page'],
     ['section-row', 'page'], ['section-row-text', 'page'], ['artifact-title', 'page']],
+  // 底稿未建立：整页空状态的文字与动作都落页面轨；动作必须是 36px 次级按钮（不是宿主原生控件）。
+  '底稿未建立': [['shell-title', 'page'], ['workpaper-empty-text', 'page'], ['workpaper-empty-action', 'page']],
   '事实筛选': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page'], ['fact-check', 'checkbox'], ['fact-text', 'leading']],
+  '争点搜索': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page']],
   '待办': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page'], ['todo-check', 'checkbox'], ['todo-text', 'leading']],
   // 办案经验这张卡里的行：底色铺满整张卡（行盒落在页面轨 P），文字仍落在卡内容轨 P+16。
-  '办案经验': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page'], ['page-title', 'page'],
+  '办案经验': [['shell-title', 'page'], ['breadcrumb', 'page'], ['page-title', 'page'],
     ['surface-reading', 'content'], ['surface-row', 'page'], ['surface-row-text', 'content']],
   '800px 宽栏阅读': [['first-tab', 'page'], ['shell-title', 'page'], ['breadcrumb', 'page'], ['fact-check', 'checkbox'], ['fact-text', 'leading']],
 };
@@ -54,7 +57,7 @@ const ABSENT = { '案件详情': ['section-row-in-card', 'page-title'], '事实�
 const railAt = (gutter, rail) => gutter + { page: 0, checkbox: 2, 'page-8': -8, content: 16, leading: 32 }[rail];
 // 控件与行高的实测期望（2.0 §3.3 / §6.4 / §12）：标准控件 36px、复选框 20px、导航行 ≥40px。
 const SIZE = { search: [36, 36], 'todo-check': [16, 16], 'fact-check': [16, 16], 'surface-row': [30, Infinity], 'bare-row-box': [48, 96],
-  'section-row': [48, 48], 'first-tab': [36, 36] };
+  'section-row': [48, 48], 'first-tab': [36, 36], 'workpaper-empty-action': [36, 36] };
 // 每个探针的字号/行高期望（2.0 §3.1 / §5.1 / §15 / §19）。字级错了与轨线错了同样算门禁失败。
 const TYPE = {
   'shell-title': ['20px', '28px'], 'page-title': ['20px', '28px'], breadcrumb: ['13px', '18px'],
@@ -65,6 +68,7 @@ const TYPE = {
   'todo-text': ['14px', '22px'], 'section-row': ['14px', '22px'],
   'section-row-text': ['14px', '22px'], 'first-tab': ['14px', '22px'],
   'current-case-label': ['13px', '18px'], 'current-case-meta': ['12px', '18px'],
+  'workpaper-empty-text': ['14px', '22px'], 'workpaper-empty-action': ['14px', '20px'],
   'artifact-title': ['14px', '20px'],
 };
 // 字重期望：分区/导航标题 500，展开后的文件条目 400（用户 2026-10-03：条目不要加粗）。
@@ -143,7 +147,9 @@ for (const host of tabHosts) {
   lines.push(`选中标签  ${host.page.padEnd(12)} ${host.theme.padEnd(5)} 底色 ${sample.background} ${sample.fontSize}/${sample.lineHeight} 高 ${sample.height}`);
   checks++;
 }
-assert.ok(tabHosts.length >= 10, `选中标签实测覆盖不足（${tabHosts.length}），门禁可能已失效`);
+// 外层入口 Tab 已从首页／资料／详情／经验页移除，只剩上下文三页与宽栏同构页有标签：
+// 4 页 × 浅深 = 8 份。阈值与现行页面族一致，不再沿用五处入口都在时的 10。
+assert.ok(tabHosts.length >= 8, `选中标签实测覆盖不足（${tabHosts.length}），门禁可能已失效`);
 assert.ok(checks >= 40, `量测覆盖不足（${checks} 项），门禁可能已失效`);
 if (output) await writeFile(output, `${JSON.stringify(measured, null, 1)}\n`);
 console.log(lines.join('\n'));

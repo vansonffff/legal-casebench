@@ -47,7 +47,12 @@ test('Host、Client Remote 方法逐项一致', async () => {
   assert.equal(kindLabel('final'), '定稿成果');
   assert.equal(authorityLabel('statute'), '法律规范');
   assert.equal(verificationLabel('partially_verified'), '部分核验');
-  assert.equal(versionLabel('4.0.0-beta.1'), '4.0.0 测试版 1');
+  // 版本号后缀保留英文原样，不翻译成中文（用户 2026-10-17）。
+  assert.equal(versionLabel('4.0.0-beta.1'), '4.0.0-beta.1');
+  assert.equal(versionLabel('5.2.0-alpha.1'), '5.2.0-alpha.1');
+  assert.equal(versionLabel('4.0.0-rc.8'), '4.0.0-rc.8');
+  assert.equal(versionLabel(''), '');
+  assert.equal(versionLabel(null), '');
   assert.equal(dateLabel('2026-09-26T12:00:00Z'), '2026-09-26 12:00:00 +00:00');
   assert.equal(errorLabel(new Error('Network error')), '读取失败，请重新读取；如仍失败，请检查工作区配置。');
   assert.equal(errorLabel(new Error('成果文件路径越过案件目录。')), '成果文件路径越过案件目录。');
@@ -159,11 +164,11 @@ test('争点状态与确信度：已知英文枚举译中文，中文自由值�
   assert.equal(confidenceLabel('something-else'), '未登记');
 });
 
-test('Bundle 的 Skill 来自 common 组装且含新的只读视图', async () => {
+test('Bundle 的 Skill 来自共享 Hub 且含只读视图', async () => {
   const base = resolve(import.meta.dirname, '../dist/skill');
-  const common = resolve(import.meta.dirname, '../../../skills/legal-case-bench/common');
-  for (const relative of ['SKILL.md', 'scripts/casebench_view.py', 'scripts/practice.py', 'references/practice-library.md']) {
-    assert.equal(await readFile(resolve(base, relative), 'utf8'), await readFile(resolve(common, relative), 'utf8'));
+  const sharedSkill = resolve(import.meta.dirname, '../../..');
+  for (const relative of ['SKILL.md', 'skill.yaml', 'scripts/casebench_view.py', 'scripts/practice.py', 'references/practice-library.md']) {
+    assert.equal(await readFile(resolve(base, relative), 'utf8'), await readFile(resolve(sharedSkill, relative), 'utf8'));
   }
 });
 
@@ -182,33 +187,11 @@ test('选择案件不自动切标签：案件详情必须留在「案件」标�
     '选案路径不得自动切到案件上下文标签');
 });
 
-test('案件详情必须有「案件上下文」入口，且排在其它去向之前', async () => {
+test('案件资料撤下上下文入口并保留三类成果入口', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8');
-  // 案件上下文只能从案件那侧进入：案件列表 → 案件详情 → 案件上下文。
-  // 少了这个入口就会出现"进了上下文回不来、上下文也没入口"的死角（已踩过）。
-  assert.ok(/jsx\(NavRow, \{ strong: true, onClick: onContext, children: '案件上下文' \}\)/.test(source),
-    '案件详情缺少案件上下文入口，或入口未加粗');
-  // 入口必须排在本案其它去向之前。
-  const entryAt = source.indexOf("jsx(NavRow, { strong: true, onClick: onContext");
-  const finalAt = source.indexOf('已定稿 · ${');
-  assert.ok(entryAt > 0 && finalAt > entryAt, '案件上下文入口必须排在已定稿之前');
-  // 用户 2026-10-03 要求：案件上下文单独成块（不套灰卡），不与下面三条子页去向同组。
-  const entrySection = source.slice(entryAt, finalAt);
-  assert.ok(!/本案法条|参考案例/.test(entrySection), '案件上下文必须独立成块，不与三条子页去向同组');
-  const bottomGroup = source.slice(source.lastIndexOf("jsxs('section'", finalAt), source.indexOf('data.warnings', finalAt));
-  assert.ok(/className: 'cb-flat cb-navigation'/.test(bottomGroup),
-    '已定稿/法条/案例应合为一组（组内用分隔线，不套灰卡）');
-  // 三条原有去向紧随「已定稿」之后（法条/案例名也出现在子页标题里，这里只认行条目）。
-  for (const row of ['本案法条', '参考案例']) {
-    assert.ok(source.indexOf(`${row} · `) > finalAt, `「${row}」行应排在已定稿之后`);
-  }
-  // 同层级标题字号统一（H3 字级），只靠字重区分重要性；计数格式统一为「名称 · 数量」。
-  assert.ok(/function NavRow\(/.test(source) && /fontSize: H3_FONT/.test(source),
-    '去向行应与折叠段标题同字级（H3）');
-  assert.ok(/title: `最近工作 · \$\{recent\.length\}`/.test(source), '最近工作应带计数');
-  assert.ok(!/已定稿　|本案法条　|参考案例　/.test(source), '计数分隔统一用「·」，不再用全角空格');
-  assert.ok(source.includes('const backFromContext'), '缺少上下文返回的实现');
-  assert.ok(/onBack: backFromContext/.test(source), 'ContextDetail 未接上返回案件列表');
+  const section = source.slice(source.indexOf('function MatterDetail'), source.indexOf('function PracticeDetail'));
+  assert.ok(!section.includes("children: '案件上下文'"));
+  for (const label of ['已定稿','本案法条','参考案例','最近工作']) assert.ok(section.includes(label));
 });
 
 test('案件上下文必须同时给出「回案件列表」和「看案件详情」两个真实出口', async () => {
@@ -283,9 +266,9 @@ test('上下文里的只读行不可交互，切小标签不残留上一条争�
   // 筛选状态同时重置，否则切到「事实」还带着「待办」的筛选。
   assert.ok(/useEffect\(\(\) => \{ setSelectedId\(null\); setFactFilter/.test(contextDetail) && /\[sub, context\.matter\?\.id\]/.test(contextDetail),
     '切小标签时应清空已选争点并重置筛选');
-  // 「重新读取」面板内只有标题行右上角一个（用户 2026-10-03 要求；设置页另有其一，不在此列）：
+  // 「重新读取」面板内只有标题行右上角一个（用户 2026-10-03 要求；插件页状态区另有其一，不在此列）：
   // 它在上下文页同样重读上下文（refresh('context')），子页内不得再有第二个。
-  const body = source.slice(source.indexOf('function CaseBenchBody'), source.indexOf('function SettingsSection'));
+  const body = source.slice(source.indexOf('function CaseBenchBody'), source.indexOf('function PluginStatusSection'));
   const shell = source.slice(source.indexOf('function WorkspaceShell'), source.indexOf('function CaseBenchBody'));
 
   assert.equal([...shell.matchAll(/children: '重新读取'/g)].length, 1,
@@ -368,7 +351,7 @@ test('事实／待办列表分割线：相邻条目之间一条；案件列表�
 
 test('案件列表小字统一为「案件类型 · 我方立场」；名称走 strong、不划线', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8');
-  const body = source.slice(source.indexOf('function CaseBenchBody'), source.indexOf('function SettingsSection'));
+  const body = source.slice(source.indexOf('function CaseBenchBody'), source.indexOf('function PluginStatusSection'));
   // 案件名仍是 strong（面板字重上限 500）。
   assert.ok(/jsx\('strong', \{ children: item\.name \|\| item\.title \}\)/.test(body), '案件名仍用 strong 渲染');
   // 小字统一为两段：案件类型（matter.type）+ 我方立场（engagement.role），顺序固定、分隔符固定。
@@ -457,7 +440,9 @@ test('标签不铺灰底、当前案件是主信息、卡片规格一致', async
     '阶段与身份应跟在名称下面（原详情页那两行移上来）');
   assert.ok(/function matterMeta\(matter\)/.test(source), '缺少"阶段 · 身份"的拼装函数');
   assert.ok(!/title: matter\.name \|\| '案件', children: \[/.test(source), '详情页不得再重复渲染案件标题与阶段身份');
-  assert.equal([...source.matchAll(/style: QUIET_SMALL/g)].length, 2, '切换案件/恢复跟随会话应为次级字号');
+  assert.equal([...source.matchAll(/style: QUIET_SMALL/g)].length, 3, '切换案件/恢复跟随会话/插件页状态重读应为次级字号');
+  assert.equal([...source.slice(source.indexOf('function WorkspaceShell'), source.indexOf('function CaseBenchBody'))
+    .matchAll(/style: QUIET_SMALL/g)].length, 2, '工作台标题区只有切换案件与恢复跟随会话两个次级操作');
   assert.ok(/const QUIET_SMALL = \{ \.\.\.QUIET, fontSize: SECONDARY_FONT, lineHeight: LH_SECONDARY \};/.test(source));
   assert.ok(/jsxs\('summary', \{ className: 'cb-current-summary'/.test(source),
     '当前案件行要带 cb-current-summary，通用 hover 才能把它排除掉（信息行不做灰底强调）');
@@ -470,8 +455,8 @@ test('标签不铺灰底、当前案件是主信息、卡片规格一致', async
   // 折叠卡原来用 content-box + minHeight 64，实际渲染 88px，比导航卡高 24px 的死空间——一并消掉。
   assert.ok(/const FLAT_BLOCK = \{ margin: 0 \};/.test(source), '分区块应为无底色、无内边距的裸块');
   assert.ok(!/\.cb-panel \.cb-nav-row \{ margin-block:0; \}/.test(source), '全页只用一套行距，去向行不再单独清零间距');
-  assert.equal([...source.matchAll(/className: 'cb-flat/g)].length, 3,
-    '两个折叠分区 + 两块去向都应走 cb-flat（不套 .cb-content 灰卡）');
+  assert.equal([...source.matchAll(/className: 'cb-flat/g)].length, 2,
+    '折叠分区及剩余成果去向使用 cb-flat，不再保留上下文去向块');
   assert.ok(/return jsxs\('section', \{ className: 'cb-flat', style: FLAT_BLOCK, children: \[/.test(source));
   assert.ok(!/className: 'cb-content cb-navigation'/.test(source), '去向不应再套灰色卡片');
   // 分隔线靠 CSS border-top 会被行内 border:none（ROW）压掉，从来没生效过；改为靠间距分组。
@@ -686,4 +671,32 @@ test('事实行带核验复选框：勾选态与筛选同口径，限定语取�
     '事实行应复用 cb-todo 网格，避免两页正文轨差一列');
   assert.ok(typeof uiHelpers.FactRow === 'function' && typeof uiHelpers.FactCheck === 'function',
     'FactRow / FactCheck 应可从 uiHelpers 取到（预览与门禁要用）');
+});
+
+/**
+ * 状态入口的落位（用户 2026-10-17 要求）：CaseBench 不再往 DSH 设置里加分区，
+ * 状态挂到「插件」页本组合包的详情（`plugins.detail.section`），其它插件页返回 null。
+ */
+test('状态入口挂在插件页的组合包详情，不再注册设置分区', async () => {
+  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8');
+  assert.ok(!/name: 'settings\.section'/.test(source), '不得再注册 settings.section');
+  assert.ok(/ctx\.slots\.inject\('plugins\.detail\.section'/.test(source),
+    '状态应注册到插件页的 plugins.detail.section');
+  assert.ok(/'data-plugin-section': PLUGIN_SECTION_ID/.test(source), '状态区应带稳定的落点标记');
+
+  let client;
+  const jsx = (type, props) => ({ type, props: props || {} });
+  const React = { Component: class {}, useState: (v) => [v, () => {}], useRef: (v) => ({ current: v }), useEffect: () => {} };
+  vm.runInNewContext(source, {
+    window: { __ModuleLoader__: { load: ({ factory }) => { client = factory((name) => name === 'react' ? React : { jsx, jsxs: jsx }); } } },
+  });
+  const render = (subject) => client.uiHelpers.PluginStatusSection({ subject, remote: {} });
+  // 宿主约定：其它组合包、行、官方插件页一律不渲染（无话可说返回 null）。
+  assert.equal(render({ kind: 'bundle', pkg: { name: 'dsh-other' } }), null);
+  assert.equal(render({ kind: 'row', pkg: { name: 'dsh-other' }, row: { rowId: 'x' } }), null);
+  assert.equal(render({ kind: 'item', id: 'x' }), null);
+  assert.equal(render(undefined), null);
+  // 本组合包页与它的行配置页都渲染状态体（行页正是工作区路径配置所在）。
+  assert.equal(render({ kind: 'bundle', pkg: { name: 'dsh-legal-casebench' } })?.type?.name, 'PluginStatusBody');
+  assert.equal(render({ kind: 'row', pkg: { name: 'dsh-legal-casebench' }, row: { rowId: 'legal-casebench' } })?.type?.name, 'PluginStatusBody');
 });

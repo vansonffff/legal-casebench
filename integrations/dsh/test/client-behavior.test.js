@@ -28,7 +28,11 @@ async function clientHarness() {
     window: { addEventListener() {}, removeEventListener() {}, innerHeight: 800, innerWidth: 1200, __ModuleLoader__: { load: ({ factory }) => { helpers = factory((name) => name === 'react' ? React : { jsx, jsxs: jsx }).uiHelpers; } } },
     setTimeout, clearTimeout, setInterval, clearInterval,
   });
-  return { helpers, renderComponent(type, props) { cursor = 1000; const tree = type(props); while (pending.length) pending.shift()(); return tree; }, render(props) { cursor = 0; const tree = helpers.CaseBenchBody(props); while (pending.length) pending.shift()(); return tree; },
+  return { helpers, renderComponent(type, props) { cursor = 1000; const tree = type(props); while (pending.length) pending.shift()();
+      function expand(node) { if (Array.isArray(node)) return node.map(expand); if (!node || typeof node !== 'object') return node;
+        if (node.type === helpers.WorkpaperTabs) { cursor = 2000; const tabs = node.type(node.props); while (pending.length) pending.shift()(); return tabs; }
+        if (node.props?.children) node.props.children = expand(node.props.children); return node; }
+      return expand(tree); }, render(props) { cursor = 0; const tree = helpers.CaseBenchBody(props); while (pending.length) pending.shift()(); return tree; },
     /** 模拟侧栏标签切换导致的卸载重挂载：组件状态槽清空，模块级会话记忆（sessionSelections）保留。 */
     remount() { for (const effect of effects) effect?.dispose?.(); slots.length = 0; effects.length = 0; pending.length = 0; cursor = 0; },
     dispose() { for (const effect of effects) effect?.dispose?.(); } };
@@ -168,7 +172,7 @@ test('打开文件后恢复最近工作及三级子页，保留展开状态、�
   assert.equal(detailOf(tree).props.initialPage, 'main');
   assert.equal(nodes(detail, (node) => node.type?.name === 'Collapsible')[1].props.open, true);
   assert.equal(nodes(detail, (node) => node.type?.name === 'ArtifactRow').length, 6);
-  for (const [index, page] of [[1, 'final'], [2, 'statute'], [3, 'case']]) {
+  for (const [index, page] of [[0, 'final'], [1, 'statute'], [2, 'case']]) {
     nodes(detail, (node) => node.type?.name === 'NavRow')[index].props.onClick();
     tree = harness.render(props); detail = renderDetail(tree);
     nodes(detail, (node) => node.type?.name === 'ArtifactRow')[0].props.onOpen(artifact.path);
@@ -185,7 +189,7 @@ test('打开文件后恢复最近工作及三级子页，保留展开状态、�
   tree = await restore(); assert.ok(detailOf(tree));
   detailOf(tree).props.onBack(); harness.render(props);
   tree = await restore(); assert.equal(detailOf(tree), undefined);
-  assert.ok(paper(tree), '从案件资料返回底稿并在重挂载后保留');
+  assert.equal(paper(tree), undefined, '资料返回案件列表，重挂载不复活详情');
   harness.dispose();
 });
 
@@ -331,6 +335,28 @@ test('争点搜索匹配标题与编号，清空恢复列表', async () => {
 
 
 const collaborationView = () => ({status:'ready',path:'00-律师工作底稿.md',matter_id:'virtual',document_hash:'d1',state_hash:'s1',documents:[{path:'00-律师工作底稿.md'}],blocks:[{id:'issues.ISS-0001.position',module:'issues',label:'当前判断',heading:'当前判断',text:'甲。\n\n乙。',kind:'body'}],tasks:[],hidden:[],candidates:[],requests:[],history:[],links:[]});
+test('未建立底稿的空状态注入底稿样式，动作是次级按钮并可进入案件资料', async () => {
+  const harness = await clientHarness(); let opened = 0;
+  const props = { remote: { workpaperRead: async () => ({ status: 'missing' }) }, matterPath: '/virtual', sessionId: 'empty', scope: 'empty',
+    openFile() {}, onMaterials() { opened++; } };
+  try {
+    harness.renderComponent(harness.helpers.WorkpaperView, props); await tick();
+    const tree = harness.renderComponent(harness.helpers.WorkpaperView, props);
+    // 这一支不经过正文视图，样式必须自带：漏注入时按钮退回宿主原生方框（用户 2026-10-22 截图）。
+    const style = nodes(tree, (node) => node.type === 'style')[0];
+    assert.ok(style, '空状态必须注入 WPCSS');
+    assert.match(style.props.children, /\.cbw button\{/);
+    assert.match(style.props.children, /\.cbw-empty\{/);
+    assert.equal(nodes(tree, (node) => node.props.className === 'cbw-reading').length, 1);
+    assert.equal(nodes(tree, (node) => node.props.className === 'cbw-empty').length, 1);
+    assert.match(nodes(tree, (node) => node.props.className === 'cbw-emptytext')[0].props.children, /尚未建立律师工作底稿/);
+    const action = button(tree, '查看案件资料');
+    assert.ok(action);
+    assert.equal(action.props.type, 'button');
+    assert.equal(action.props.style.border, '1px solid var(--dsw-alias-border-l3, #0000001f)');
+    action.props.onClick(); assert.equal(opened, 1);
+  } finally { harness.dispose(); }
+});
 test('底稿编辑冲突保留草稿，比较后的保存使用最新基线', async () => {
   const harness=await clientHarness(); let view=collaborationView(), sent;
   const remote={workpaperRead:async()=>view, workpaperEdit:async({payload})=>{sent=payload;return {status:'conflict',current:{...view,document_hash:'d2',blocks:[{...view.blocks[0],text:'外部改动。'}]},message:'文件变化'};}};
@@ -360,27 +386,27 @@ test('新宿主跟随案件默认进入律师底稿', async () => {
 });
 
 
-test('首页与案件资料无入口Tab，上下文只有标题下三Tab', async () => {
+test('首页无入口Tab，案内并列底稿与资料；旧上下文组件保留三Tab', async () => {
   const harness=await clientHarness(), base={tab:'cases',onChoose(){},onRefresh(){},follow:{},onReset(){},onPick(){}};
   for (const props of [base,{...base,materialActive:true},{...base,workpaperActive:true}]) {
     const tree=harness.helpers.WorkspaceShell(props);
-    assert.equal(nodes(tree,n=>n.props.role==='tab').length,0);
+    assert.equal(nodes(tree,n=>n.props.role==='tab').length,props.materialActive || props.workpaperActive ? 2 : 0);
     assert.equal(button(tree,'办案经验'),undefined);assert.equal(button(tree,'案件上下文'),undefined);
   }
   let sub='issues';const tree=harness.helpers.WorkspaceShell({...base,contextActive:true,context:context('布局'),sub,onSub:value=>{sub=value;}});
   const headings=nodes(tree,n=>n.type==='h3');assert.equal(headings[0].props.children,'案件上下文');
   const tabs=nodes(tree,n=>n.props.role==='tab');assert.equal(tabs.length,3);assert.equal(tabs[0].props.children,'事实 0');
-  const root=tree.props.children;assert.equal(root[0].props.children[0].type,'h3');assert.equal(root[1].type,'details');assert.equal(root[2].props.role,'tablist');
+  const root=tree.props.children;assert.equal(root[0].props.children[0].type,'h3');assert.equal(root[1].type,'details');assert.equal(root[3].props.role,'tablist');
   tabs[2].props.onClick();assert.equal(sub,'pending');harness.dispose();
 });
-test('案件上下文返回案件资料，资料返回底稿', async () => {
+test('旧上下文返回资料，资料返回列表；顶部入口并列切换', async () => {
   const harness=await clientHarness();const remote={workspace:async()=>({matters:[{name:'层级',path:'/root/层级',status:'ok'}]}),followSession:async()=>({status:'missing'}),context:async()=>context('层级'),matter:async()=>({matter:context('层级').matter,recent_artifacts:[]})};
   const props={remote,sessionId:'hierarchy',useTabInfo:()=>({tab:{}})};
   harness.render(props);await tick();let tree=harness.render(props);
   await nodes(tree,n=>n.type?.name==='HoverRow')[0].props.onClick();tree=harness.render(props);paper(tree).props.onMaterials();tree=harness.render(props);
   let materials=nodes(tree,n=>n.type?.name==='MatterDetail')[0];materials.props.onContext();await tick();tree=harness.render(props);
   assert.ok(body(tree));body(tree).props.onBack();await tick();tree=harness.render(props);
-  materials=nodes(tree,n=>n.type?.name==='MatterDetail')[0];assert.equal(materials.props.initialPage,'main');materials.props.onBack();tree=harness.render(props);assert.ok(paper(tree));harness.dispose();
+  materials=nodes(tree,n=>n.type?.name==='MatterDetail')[0];assert.equal(materials.props.initialPage,'main');button(tree,'律师工作底稿').props.onClick();tree=harness.render(props);assert.ok(paper(tree));button(tree,'案件资料').props.onClick();tree=harness.render(props);materials=nodes(tree,n=>n.type?.name==='MatterDetail')[0];materials.props.onBack();tree=harness.render(props);assert.equal(paper(tree),undefined);assert.ok(nodes(tree,n=>n.type?.name==='HoverRow').length);harness.dispose();
 });
 
 
@@ -405,4 +431,139 @@ test('修改记录可切其他Tab、键盘切换或显式返回，均不被锁�
   button(tree,'修改记录').props.onClick();tree=render();button(tree,'返回底稿').props.onClick();tree=render();assert.ok(button(tree,'修改记录'));
   button(tree,'修改记录').props.onClick();tree=render();nodes(tree,n=>n.props.role==='tablist')[0].props.onKeyDown({key:'ArrowRight',preventDefault(){}});tree=render();
   assert.ok(button(tree,'修改记录'));assert.equal(nodes(tree,n=>n.type==='h3'&&n.props.children==='庭审准备').length,1);harness.dispose();
+});
+
+const findingView = () => {
+  const view = collaborationView();
+  view.blocks[0] = { ...view.blocks[0], id: 'issues.ISS-0001.facts', issue_refs: ['ISS-0001'] };
+  view.candidates = [{ candidate_id: 'finding-1', kind: 'finding', block_id: view.blocks[0].id, issue_refs: ['ISS-0001'], fact_refs: ['FACT-0008'], text: '金额差异待核。\n\n也可能是部分履行，建议核实付款期间。' }];
+  return view;
+};
+
+test('5.3 发现默认折叠，填写事项后只发原候选决定接口', async () => {
+  const harness = await clientHarness(); let view = findingView(), decided;
+  const calls = [];
+  const props = { remote: { workpaperRead: async (args) => { calls.push(args); return view; }, workpaperDecide: async ({ payload }) => { decided = payload; view = { ...view, candidates: [] }; return { status: 'saved', current: view }; } }, matterPath: '/virtual', sessionId: 'finding', scope: 'finding', openFile() {} };
+  const render = () => harness.renderComponent(harness.helpers.WorkpaperView, props);
+  try {
+    render(); await tick(); let tree = render();
+    const detail = nodes(tree, n => n.type === 'details' && n.props.className === 'cbw-discovery')[0];
+    assert.equal(detail.props.open, undefined); assert.equal(decided, undefined);
+    assert.equal(calls[0].inspectSources, true);
+    assert.equal(button(tree, '采纳为待办').props.disabled, true);
+    nodes(tree, n => n.props['aria-label'] === '要登记的核实事项')[0].props.onChange({ target: { value: '核对80万元付款覆盖期间' } });
+    tree = render(); await button(tree, '采纳为待办').props.onClick();
+    assert.equal(decided.action, 'accept'); assert.equal(decided.text, '核对80万元付款覆盖期间');
+    assert.equal(decided.candidate_id, 'finding-1'); assert.equal(decided.operation, undefined);
+  } finally { harness.dispose(); }
+});
+
+test('5.3 检查疑点与继续研究插入当前会话，不自动采用', async () => {
+  const harness = await clientHarness(), view = findingView(), sent = [], inserted = [];
+  const props = { remote: { workpaperRead: async () => view, workpaperRequest: async ({ payload }) => { sent.push(payload); return { prompt: '本案实际请求' }; } }, inputActions: { captureInsertion: () => ({ revision: 1 }), insertText: text => { inserted.push(text); return true; } }, matterPath: '/virtual', sessionId: 'research53', scope: 'research53', openFile() {} };
+  const render = () => harness.renderComponent(harness.helpers.WorkpaperView, props);
+  try {
+    render(); await tick(); let tree = render();
+    await button(tree, '检查疑点').props.onClick(); assert.equal(sent[0].kind, 'finding');
+    tree = render(); await button(tree, '继续研究').props.onClick();
+    assert.equal(sent[1].kind, undefined); assert.deepEqual([...sent[1].fact_refs], ['FACT-0008']);
+    assert.match(sent[1].instruction, /部分履行/); assert.equal(inserted.length, 2);
+  } finally { harness.dispose(); }
+});
+
+test('5.3 发现过期只提示重新研究，不开启正文覆盖比较', async () => {
+  const harness = await clientHarness(), view = findingView();
+  const props = { remote: { workpaperRead: async () => view, workpaperDecide: async () => ({ status: 'stale', message: '分析依据已变化，请重新研究', current: view }) }, matterPath: '/virtual', sessionId: 'stale53', scope: 'stale53', openFile() {} };
+  const render = () => harness.renderComponent(harness.helpers.WorkpaperView, props);
+  try {
+    render(); await tick(); let tree = render();
+    nodes(tree, n => n.props['aria-label'] === '要登记的核实事项')[0].props.onChange({ target: { value: '核对期间' } });
+    tree = render(); await button(tree, '采纳为待办').props.onClick(); tree = render();
+    assert.equal(nodes(tree, n => n.props['aria-label'] === '合并后的内容').length, 0);
+    assert.ok(nodes(tree, n => n.props.role === 'status' && JSON.stringify(n.props.children).includes('重新研究')).length);
+  } finally { harness.dispose(); }
+});
+
+test('5.3 人工草稿跨卸载恢复并隔离会话，候选不能覆盖编辑中正文', async () => {
+  const harness = await clientHarness(), view = collaborationView(); let decisions = 0;
+  view.candidates = [{ candidate_id: 'edit-53', block_id: view.blocks[0].id, base_text: view.blocks[0].text, text: 'AI修改。' }];
+  const props = { remote: { workpaperRead: async () => view, workpaperDecide: async () => { decisions++; return {}; } }, matterPath: '/virtual', sessionId: 'draft53', scope: 'draft53', openFile() {} };
+  const render = (p = props) => harness.renderComponent(harness.helpers.WorkpaperView, p);
+  try {
+    render(); await tick(); let tree = render(); button(tree, '编辑').props.onClick(); tree = render();
+    nodes(tree, n => n.type === 'textarea' && n.props['aria-label'] === '编辑当前判断')[0].props.onChange({ target: { value: '尚未保存的律师手稿' } });
+    tree = render(); button(tree, '采用剩余段落').props.onClick(); assert.equal(decisions, 0);
+    tree = render(); harness.remount(); render(); await tick(); tree = render();
+    assert.equal(nodes(tree, n => n.props['aria-label'] === '编辑当前判断')[0].props.value, '尚未保存的律师手稿');
+    harness.remount(); render({ ...props, sessionId: 'another', scope: 'another' }); await tick(); tree = render({ ...props, sessionId: 'another', scope: 'another' });
+    assert.equal(nodes(tree, n => n.props['aria-label'] === '编辑当前判断').length, 0);
+  } finally { harness.dispose(); }
+});
+
+test('5.3 来源页返回恢复原正文阅读位置', async () => {
+  const harness = await clientHarness(), view = collaborationView();
+  view.links = [{ label: '来源', target: '材料.md', path: '材料.md', kind: 'file' }];
+  const props = { remote: { workpaperRead: async () => view, workpaperResource: async () => ({ kind: 'text', text: '虚构来源正文', path: '/virtual/材料.md', links: [] }) }, matterPath: '/virtual', sessionId: 'return53', scope: 'return53', openFile() {} };
+  const render = () => harness.renderComponent(harness.helpers.WorkpaperView, props);
+  try {
+    render(); await tick(); let tree = render();
+    const reading = nodes(tree, n => n.props.className === 'cbw-reading')[0].props.ref;
+    reading.current = { scrollTop: 321 };
+    await nodes(tree, n => n.type?.name === 'WorkpaperMarkdown')[0].props.onOpen(view.links[0]); tree = render();
+    button(tree, '← 返回').props.onClick(); tree = render(); assert.equal(reading.current.scrollTop, 321);
+  } finally { harness.dispose(); }
+});
+
+test('5.3.2 待办勾选立即完成，失败保持原状态，空结果可保存', async () => {
+  const harness=await clientHarness();let view=collaborationView(), sent=[], fail=true;
+  view.tasks=[{id:'TASK-0001',title:'虚构核实事项',done:false,result:'',source:''}];
+  const remote={workpaperRead:async()=>view,workpaperEdit:async({payload})=>{
+    sent.push(payload);if(fail)throw new Error('模拟保存失败');
+    view={...view,document_hash:'d'+sent.length,tasks:[{...view.tasks[0],done:payload.status==='completed',...(Object.hasOwn(payload,'result')?{result:payload.result,source:payload.source}:{})}]};return{status:'saved',current:view};}};
+  const props={remote,matterPath:'/virtual',sessionId:'quick-task',scope:'quick-task',openFile(){}};
+  const render=()=>harness.renderComponent(harness.helpers.WorkpaperView,props);
+  try {
+    render();await tick();let tree=render();button(tree,'庭审准备').props.onClick();tree=render();
+    const checkbox=()=>nodes(tree,n=>n.type==='input'&&n.props.type==='checkbox')[0];
+    await checkbox().props.onChange();tree=render();assert.equal(checkbox().props.checked,false);assert.equal(nodes(tree,n=>n.type==='textarea').length,0);
+    fail=false;await checkbox().props.onChange();tree=render();assert.equal(checkbox().props.checked,true);
+    assert.equal(Object.hasOwn(sent[1],'result'),false);assert.equal(Object.hasOwn(sent[1],'source'),false);
+    assert.ok(nodes(tree,n=>n.props.children==='已完成，未填写核实结果').length);
+    button(tree,'补充结果').props.onClick();tree=render();assert.equal(nodes(tree,n=>n.props['aria-label']==='核实结果')[0].props.value,'');
+    await button(tree,'保存结果').props.onClick();assert.equal(sent[2].result,'');assert.equal(sent[2].source,'');
+    tree=render();await checkbox().props.onChange();tree=render();assert.equal(checkbox().props.checked,false);
+  } finally {harness.dispose();}
+});
+
+test('5.3.2 旧上下文会话恢复到同案底稿，资料不再呈现上下文去向', async () => {
+  const harness=await clientHarness();let current=context('旧视图');
+  const remote={workspace:async()=>({matters:[{name:'旧视图',path:current.matter.path,status:'ok'}]}),followSession:async()=>({status:'ready',context:current}),context:async()=>current,matter:async()=>({matter:current.matter,recent_artifacts:[],authority_refs:[]})};
+  const props={remote,sessionId:'legacy-context',useTabInfo:()=>({tab:{}})};
+  try {
+    harness.render(props);await tick();let tree=harness.render(props);assert.ok(body(tree));
+    // 旧客户端会话记忆保留context，再启用新底稿能力进行重挂载。
+    harness.remount();remote.workpaperRead=async()=>collaborationView();harness.render(props);await tick();tree=harness.render(props);
+    assert.equal(paper(tree).props.matterPath,current.matter.path);assert.equal(body(tree),undefined);
+    const entries=nodes(tree,n=>n.props.role==='tab'&&['律师工作底稿','案件资料'].includes(n.props.children));assert.equal(entries.length,2);
+    button(tree,'案件资料').props.onClick();tree=harness.render(props);
+    const detail=nodes(tree,n=>n.type?.name==='MatterDetail')[0];const materialTree=harness.renderComponent(detail.type,detail.props);
+    assert.equal(nodes(materialTree,n=>n.type?.name==='NavRow'&&n.props.children==='案件上下文').length,0);
+  } finally {harness.dispose();}
+});
+
+test('5.3.2 溢出箭头按实测边界显隐，点击只滚动不切模块', async () => {
+  const harness=await clientHarness();let selected='overview',scroll=0;
+  const props={module:selected,history:false,onSwitch:id=>{selected=id;}};
+  try {
+    let tree=harness.renderComponent(harness.helpers.WorkpaperTabs,props);
+    const rail=nodes(tree,n=>n.props.className==='cbw-tabs')[0];
+    const el={scrollLeft:0,scrollWidth:700,clientWidth:220,querySelector(){return null;},scrollBy({left}){scroll=left;}};
+    rail.props.ref.current=el;rail.props.onScroll();tree=harness.renderComponent(harness.helpers.WorkpaperTabs,props);
+    assert.equal(nodes(tree,n=>n.props['aria-label']==='向左滚动底稿标签').length,0);
+    nodes(tree,n=>n.props['aria-label']==='向右滚动底稿标签')[0].props.onClick();assert.ok(scroll>0);assert.equal(selected,'overview');
+    el.scrollLeft=480;nodes(tree,n=>n.props.className==='cbw-tabs')[0].props.onScroll();tree=harness.renderComponent(harness.helpers.WorkpaperTabs,props);
+    assert.equal(nodes(tree,n=>n.props['aria-label']==='向右滚动底稿标签').length,0);assert.equal(nodes(tree,n=>n.props['aria-label']==='向左滚动底稿标签').length,1);
+    el.scrollWidth=el.clientWidth;el.scrollLeft=0;nodes(tree,n=>n.props.className==='cbw-tabs')[0].props.onScroll();tree=harness.renderComponent(harness.helpers.WorkpaperTabs,props);
+    assert.equal(nodes(tree,n=>n.props.className==='cbw-tab-arrow cb-quiet-nav').length,0);
+  } finally {harness.dispose();}
 });

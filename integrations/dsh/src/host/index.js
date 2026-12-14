@@ -142,6 +142,7 @@ export class CaseBenchService extends TypertRemoteService {
       const values = ['--case-dir', matterPath];
       if (command === 'read' || command === 'resource') {
         if (args?.path) values.push('--path', String(args.path));
+        if (command === 'read' && args?.inspectSources === true) values.push('--input-json', JSON.stringify({ inspect_sources: true }));
       } else {
         if (!args?.payload || typeof args.payload !== 'object') throw new Error('缺少底稿修改参数');
         values.push('--input-json', JSON.stringify(args.payload));
@@ -364,11 +365,12 @@ function expansionText(matterName, snapshot) {
   if (facts?.length) {
     lines.push('', `关联事实（${facts.length} 条）：`);
     for (const fact of facts) {
-      const where = (fact.sources || []).map((source) => source?.locator || source?.file).filter(Boolean).join('；');
+      const where = (fact.sources || []).map((source) => typeof source === 'string' ? source : [source?.relative_path || source?.file, source?.locator ? JSON.stringify(source.locator) : ''].filter(Boolean).join(' ')).filter(Boolean).join('；');
       lines.push(`- [${fact.fact_id || '编号待补'}] ${fact.text || '内容待核'}`
         + `（${factKindText(fact.kind)}；材料性质 ${materialGradeText(fact.material_grade)}；${verificationText(fact.verification)}`
         + `${where ? `；定位 ${where}` : ''}）`
-        + `${fact.missing ? '（该引用指向的事实当前已不存在）' : ''}`);
+        + `${fact.missing ? '（该引用指向的事实当前已不存在）' : ''}`
+        + `；争议状态 ${fact.dispute_status || '未评估'}；逐来源核对 ${JSON.stringify(fact.source_checks || [])}`);
     }
   }
   if (pending?.length) {
@@ -390,7 +392,9 @@ function expansionText(matterName, snapshot) {
   const pointerLines = lines.splice(0);
   const footer = [ '', '需要完整成果、法条或办案经验时，请按需读取对应文件，不要假定这里已包含全部内容。',
     '', `〔引用锚点：${matterName} · ${issue.issue_id} · ${snapshot.state_hash.slice(0, 16)}〕` ];
-  const ordered = [...coreLines, ...pointerLines, ...detailLines];
+  const research = snapshot.research_context;
+  const researchLines = research?.issue ? ['相关争点研究正文（确认等级与候选分别保留）：', ...String(research.issue.body || '').split('\n'), '来源变更提示：' + JSON.stringify(research.source_warnings || []), '未处理候选：' + JSON.stringify(research.pending_candidates || [])] : [];
+  const ordered = [...coreLines, ...pointerLines, ...detailLines, ...researchLines];
   const full = [...ordered, ...footer].join('\n');
   if (full.length <= EXPANSION_MAX_CHARS - 1500) return { text: full, truncated: false };
   const budget = EXPANSION_MAX_CHARS - footer.join('\n').length - 1800;

@@ -77,23 +77,32 @@ try {
     noteDetails++;
     await page.getByRole('button', { name: '← 办案经验', exact: true }).click();
   }
-  // 从实际入口进入设置，核对插件设置的中文标签。
+  // 状态入口在「插件」页的本组合包详情（不再是设置分区，用户 2026-10-17）。
+  const pluginsEntry = page.getByRole('button', { name: '插件', exact: true });
+  assert.ok(await pluginsEntry.count(), '找不到侧栏「插件」入口');
+  await pluginsEntry.first().click();
+  await page.locator('[data-plugin-package="dsh-legal-casebench"]').click();
+  const detail = page.locator('[data-plugin-detail="dsh-legal-casebench"]');
+  await detail.waitFor({ timeout: 15000 });
+  const status = detail.locator('[data-plugin-section="casebench-status"]');
+  await status.waitFor({ timeout: 20000 });
+  await status.getByText('核心版本', { exact: true }).waitFor({ timeout: 30000 });
+  const statusText = await status.innerText();
+  assert.ok(statusText.includes('工作区路径') && statusText.includes('已发现案件'));
+  assert.ok(!forbidden.test(statusText));
+  // 版本后缀保留英文（alpha/beta/rc），不得译成中文。
+  assert.ok(!/测试版|候选版/.test(statusText), '版本号后缀不应中文化');
+  assert.ok(/\d+\.\d+\.\d+/.test(statusText), '缺少版本号');
+  // 设置里不得再有案件工作台分区。
   const settingsButton = page.getByRole('button', { name: /^设置$/ });
-  if (await settingsButton.count()) await settingsButton.first().click();
-  else {
-    const menu = page.getByRole('button', { name: /设置/ });
-    assert.ok(await menu.count(), '找不到真实设置入口');
-    await menu.first().click();
+  if (await settingsButton.count()) {
+    await settingsButton.first().click();
+    await page.waitForTimeout(1200);
+    assert.equal(await page.getByText('案件工作台', { exact: true }).count(), 0, '设置里仍有案件工作台入口');
+    await page.keyboard.press('Escape');
   }
-  await page.getByText('案件工作台', { exact: true }).last().click();
-  await page.getByText('核心版本', { exact: true }).waitFor();
-  const settings = page.getByText('核心版本', { exact: true }).locator('..').locator('..');
-  const settingsText = await settings.innerText();
-  assert.ok(settingsText.includes('工作区路径') && settingsText.includes('已发现案件'));
-  assert.ok(!forbidden.test(settingsText));
-  assert.ok(settingsText.includes('测试版'));
   assert.equal(errors.length, 0);
-  console.log(JSON.stringify({ matterDetails, referencePages, noteDetails, authorityDetails, settingsChecked: true, pageErrors: errors.length }));
+  console.log(JSON.stringify({ matterDetails, referencePages, noteDetails, authorityDetails, pluginStatusChecked: true, pageErrors: errors.length }));
 } catch (error) {
   console.error(String(error.stack || error).replace(/([?&]token=)[^\s"'&]+/g, '$1[redacted]'));
   process.exitCode = 1;

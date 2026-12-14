@@ -1,18 +1,28 @@
-/** 从唯一 common 源组装 Bundle 内的 Skill 资源，不手工维护第二份。 */
-import { cp, mkdir, rm } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+/** 从共享 Hub 的 CaseBench 技能组装 DSH 随包资源。 */
+import { access, cp, mkdir, readdir, rm } from 'node:fs/promises';
+import { relative, resolve, sep } from 'node:path';
 
-const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const repoRoot = resolve(packageRoot, '../..');
+const packageRoot = resolve(import.meta.dirname, '..');
+const source = resolve(packageRoot, '../..');
 const target = resolve(packageRoot, 'dist/skill');
+const otherPlatformFiles = new Set([
+  'references/codex-runtime.md',
+  'references/expert-analysis-contract.md',
+]);
+
+function filter(path) {
+  const parts = relative(source, path).split(sep);
+  return !parts.some((part) => part.startsWith('.') || part === '__pycache__')
+    && !path.endsWith('.pyc')
+    && !otherPlatformFiles.has(parts.join('/'));
+}
+
+await Promise.all(['SKILL.md', 'skill.yaml', 'scripts/vendor/yaml'].map((path) => access(resolve(source, path))));
 await rm(target, { recursive: true, force: true });
 await mkdir(target, { recursive: true });
-const filter = (path) => !path.split('/').some((part) => part === '__pycache__' || part === '.DS_Store') && !path.endsWith('.pyc');
-await cp(resolve(repoRoot, 'skills/legal-case-bench/common'), target, { recursive: true, filter });
-await cp(resolve(repoRoot, 'skills/legal-case-bench/skill.yaml'), resolve(target, 'skill.yaml'));
-await cp(resolve(repoRoot, 'skills/legal-case-bench/LICENSE'), resolve(target, 'LICENSE'));
-await cp(resolve(repoRoot, 'scripts/vendor/yaml'), resolve(target, 'scripts/vendor/yaml'), { recursive: true, filter });
-await cp(resolve(repoRoot, 'shared/references/research-artifacts.md'),
-  resolve(target, 'references/research-artifacts.md'));
-await cp(resolve(repoRoot, 'scripts/vendor/PyYAML-LICENSE'), resolve(target, 'scripts/vendor/PyYAML-LICENSE'));
+// 插件位于技能目录内，逐项复制并跳过集成目录，避免将插件打入自身资源。
+for (const entry of await readdir(source)) {
+  const path = resolve(source, entry);
+  if (entry === 'integrations' || !filter(path)) continue;
+  await cp(path, resolve(target, entry), { recursive: true, filter, dereference: true });
+}

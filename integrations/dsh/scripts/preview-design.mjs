@@ -9,7 +9,7 @@ const React = { Component: class {}, useState: (initial) => [typeof initial === 
 vm.runInNewContext(await readFile(new URL('../client.js', import.meta.url), 'utf8'), {
   window: { __ModuleLoader__: { load: ({ factory }) => { client = factory((name) => name === 'react' ? React : { jsx, jsxs: jsx }); } } },
 });
-const { MatterDetail, ContextDetail, PracticeDetail, HoverRow, WorkspaceShell, PanelStyles, PANEL_STYLE, INPUT, pageGutter } = client.uiHelpers;
+const { MatterDetail, ContextDetail, PracticeDetail, HoverRow, WorkspaceShell, PanelStyles, PANEL_STYLE, INPUT, pageGutter, WorkpaperEmpty } = client.uiHelpers;
 const escape = (value) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const unitless = new Set(['fontWeight', 'lineHeight', 'opacity', 'zIndex', 'flex', 'flexGrow', 'flexShrink', 'order']);
 const css = (style) => Object.entries(style || {}).map(([key, value]) => `${key.replace(/[A-Z]/g, (char) => '-' + char.toLowerCase())}:${typeof value === 'number' && value !== 0 && !unitless.has(key) ? value + 'px' : value}`).join(';');
@@ -57,6 +57,8 @@ const pages = [
   ['案件列表', caseList],
   ['未选择案件', caseList],
   ['案件详情', jsx(MatterDetail, { data, onBack: noop, openFile: noop, onContext: noop, viewScope: 'fixture' })],
+  // 底稿未建立：整页空状态。以前这段没有 WPCSS，预览里也从未出现，按钮退回宿主原生方框（用户 2026-10-22）。
+  ['底稿未建立', jsx(WorkpaperEmpty, { onMaterials: noop })],
   ['事实筛选', jsx(ContextDetail, { context, sub: 'facts', onSub: noop, onBack: noop, onOpenMatter: noop, onQuote: noop, onTogglePending: noop, onToggleFact: noop })],
   ['争点搜索', jsx(ContextDetail, { context, sub: 'issues', onSub: noop, onBack: noop, onOpenMatter: noop, onQuote: noop, onTogglePending: noop, onToggleFact: noop })],
   ['待办', jsx(ContextDetail, { context, sub: 'pending', onSub: noop, onBack: noop, onOpenMatter: noop, onQuote: noop, onTogglePending: noop, onToggleFact: noop })],
@@ -65,11 +67,18 @@ const pages = [
     authorities: [{ id: 'a1', title: '关于举证责任分配的规定', type: 'statute', locator: '示例条文' }] }, onBack: noop, onSource: noop })],
 ];
 const preview = pages.map(([title, node]) => `<section><h2>${title}</h2><div class="comparison">${['light', 'dark'].map((theme) => {
-  const shell = jsx(WorkspaceShell, { tab: ['事实筛选', '争点搜索', '待办'].includes(title) ? 'context' : title === '办案经验' ? 'practice' : 'cases',
-    matter: title === '未选择案件' ? null : matter, follow: { cwd: '/fixture', source: 'workspace' }, onChoose: noop, onRefresh: noop, onReset: noop, onPick: noop });
+  // 上下文小标签已移到公共 Shell（ContextTabs 只在 contextActive 时渲染），预览必须同样传入，
+  // 否则 first-tab 探针取不到，量测门禁会误报「fixture 已改动」。
+  const contextSub = { '事实筛选': 'facts', '争点搜索': 'issues', '待办': 'pending' }[title];
+  const shell = jsx(WorkspaceShell, { tab: contextSub ? 'context' : title === '办案经验' ? 'practice' : 'cases',
+    contextActive: !!contextSub, context: contextSub ? context : undefined, sub: contextSub, onSub: noop,
+    workpaperActive: title === '底稿未建立', matter: title === '未选择案件' ? null : matter, follow: { cwd: '/fixture', source: 'workspace' }, onChoose: noop, onRefresh: noop, onReset: noop, onPick: noop });
   const root = jsx('div', { className: 'cb-panel cb-workspace', 'data-cb-theme': theme,
     style: { ...PANEL_STYLE, '--page-gutter': pageGutter(320) + 'px', height: '100%', overflow: 'hidden' },
-    children: [jsx(PanelStyles, {}), shell, jsx('div', { className: 'cb-scroll-body', children: node })] });
+    // 底稿页的滚动区在真实面板里由 workpaperActive 改成 flex 列（滚动交给 .cbw-reading）；
+    // 预览必须同构，否则量到的高度与真实页面不同。
+    children: [jsx(PanelStyles, {}), shell, jsx('div', { className: 'cb-scroll-body',
+      style: title === '底稿未建立' ? { display: 'flex', flexDirection: 'column', overflow: 'hidden', paddingBottom: 0 } : undefined, children: node })] });
   return `<div class="host ${theme}" data-page="${title}">${render(root).replaceAll('sample-search', theme + '-sample-search')}<div class="audit-rails" aria-hidden="true"><i style="left:16px">P</i><i style="left:32px">C</i><i style="left:48px">L</i></div></div>`;
 }).join('')}</div></section>`).join('');
 
@@ -77,7 +86,7 @@ const wideContext = { ...context, facts: [{ ...context.facts[0], text: context.f
 const widePreview = `<section><h2>800px 宽栏阅读</h2>${['light', 'dark'].map(theme => {
   const root = jsx('div', { className: 'cb-panel cb-workspace', 'data-cb-theme': theme,
     style: { ...PANEL_STYLE, '--page-gutter': pageGutter(800) + 'px', height: '100%', overflow: 'hidden' },
-    children: [jsx(PanelStyles, {}), jsx(WorkspaceShell, { tab: 'context', matter, follow: { source: 'workspace' }, onChoose: noop, onRefresh: noop }),
+    children: [jsx(PanelStyles, {}), jsx(WorkspaceShell, { tab: 'context', contextActive: true, context: wideContext, sub: 'facts', onSub: noop, matter, follow: { source: 'workspace' }, onChoose: noop, onRefresh: noop }),
       jsx('div', { className: 'cb-scroll-body', children: jsx(ContextDetail, { context: wideContext, sub: 'facts', onSub: noop, onBack: noop, onOpenMatter: noop, onQuote: noop, onTogglePending: noop, onToggleFact: noop }) })] });
   return `<div class="host wide ${theme}" data-page="800px 宽栏阅读">${render(root)}<div class="audit-rails" aria-hidden="true"><i style="left:24px">P</i><i style="left:40px">C</i><i style="left:56px">L</i></div></div>`;
 }).join('')}</section>`;
@@ -116,6 +125,9 @@ const MEASURE_SELECTORS = {
   'current-case-label': '.cb-current-label',
   'current-case-name': '.cb-current-name',
   'current-case-meta': '.cb-current-meta',
+  // 底稿未建立：正文落页面轨（14/22），动作是 36px 次级按钮；两者都不得由宿主默认样式接管。
+  'workpaper-empty-text': '.cbw-emptytext',
+  'workpaper-empty-action': '.cbw-empty button',
   // 案件详情里的分区行不得再被灰色卡片包住（用户 2026-10-03 要求这一页不做灰卡）。
   'section-row-in-card': '.cb-content .cb-flat .cb-object-row, .cb-content .cb-object-row[aria-expanded]',
 };

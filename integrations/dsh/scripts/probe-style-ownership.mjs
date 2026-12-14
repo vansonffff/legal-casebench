@@ -7,7 +7,7 @@
  *   - 未修复（PanelStyles 不带 data-plugin）→ 退出码 1
  *   - 已修复                                → 退出码 0
  * 环境变量：
- *   CASEBENCH_KERNEL   覆盖内核 client.js 路径
+ *   CASEBENCH_KERNEL   已安装的内核 client.js 路径（必填）
  *   CASEBENCH_JSDOM    覆盖 jsdom 解析根（含 jsdom 的 package.json 路径）
  * 无 jsdom 时明确报缺失并以退出码 2 结束，**不静默通过**。
  */
@@ -23,7 +23,6 @@ function loadJsdom() {
     process.env.CASEBENCH_JSDOM,
     resolve(import.meta.dirname, '../../../../DSH/dsh-multi-project/package.json'),
     resolve(import.meta.dirname, '../../../DSH/dsh-multi-project/package.json'),
-    resolve(process.env.HOME || '', 'Documents/DSH/dsh-multi-project/package.json'),
   ].filter(Boolean);
   for (const root of candidates) {
     if (!existsSync(root)) continue;
@@ -35,8 +34,11 @@ function loadJsdom() {
 }
 const { JSDOM } = loadJsdom();
 
-const KERNEL = process.env.CASEBENCH_KERNEL
-  ?? resolve(process.env.HOME || '', '.npm-global/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-client-modules/lib/client.js');
+const KERNEL = process.env.CASEBENCH_KERNEL;
+if (!KERNEL) {
+  console.error('请用 CASEBENCH_KERNEL 指定 DSH 内核的 client.js。');
+  process.exit(2);
+}
 /** 被测对象就是本仓库的客户端 bundle：从脚本位置回推，不写死仓库绝对路径。 */
 const CLIENT = resolve(import.meta.dirname, '../client.js');
 const PLUGIN_ID = 'dsh-legal-casebench';

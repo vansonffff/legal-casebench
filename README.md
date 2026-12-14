@@ -2,7 +2,17 @@
 
 具体法律案件的文件工作台与律师工作底稿协作入口。
 
-本次冻结：**Core / Skill 5.2.0-alpha.1**，**DSH 前端 5.2.0-alpha.3**。这是预发布版本。
+本次更新：**DSH 插件 `dsh-legal-casebench` 5.3.0-rc.1**，随插件捆绑的 CaseBench 技能为 **5.3.0-alpha.4**，目标宿主为 **DSH Desktop 0.3.0-rc.1 / rc.2**。这是预发布版本（RC，非稳定版）。
+
+本提交仅更新 `integrations/dsh/` 的 DSH 集成与随包技能；仓库其余 `skills/`、`tests/` 与 `FREEZE.json` 仍是 5.2.0-alpha.1 的历史归档快照，不代表当前插件的运行版本。DSH 插件运行所需源码、构建产物与随包技能都在 `integrations/dsh/`。
+
+## DSH 5.3.0-rc.1
+
+- 适配 DSH 0.3.x：`@deepseek-ai/schemastery` 从普通依赖改为可选 peer（`^3.18.4 || ~3.20.0`），由宿主提供，避免通过插件带入第二套宿主核心；`zod 4.6.5` 仍为插件自身运行依赖。
+- 保留六模块底稿、事实核验、双向 Markdown 协调、候选逐段采用、页内报告与可恢复导航；随包技能同步到 5.3.0-alpha.4。
+- 自动化：`node --test test/*.test.js` 69 项全过；锁文件 frozen 校验通过。真实 DSH 0.3.0-rc.2 Desktop 安装与界面验收未在本提交中执行。
+
+以下为 5.2.0-alpha.3 历史冻结说明，保留原文。
 
 ## 律师底稿协作
 
