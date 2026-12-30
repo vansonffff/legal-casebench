@@ -2,5 +2,5 @@
     - id: legal-casebench
       name: dsh-legal-casebench
       config:
-        root: ~/Documents/My Legal-agents
+        root: ~/Documents/CaseBench Workspace
         python: python3.12

@@ -21,7 +21,7 @@ import { gunzipSync, zstdDecompressSync } from 'node:zlib';
 if (process.env.CASEBENCH_SEND !== '1') throw new Error('本探针会真实发送消息，请显式设置 CASEBENCH_SEND=1。');
 if (!process.env.CASEBENCH_PLAYWRIGHT) throw new Error('请用 CASEBENCH_PLAYWRIGHT 指定已有 Playwright Core 入口。');
 const { chromium } = await import(pathToFileURL(process.env.CASEBENCH_PLAYWRIGHT));
-const root = process.env.CASEBENCH_WORKSPACE || `${process.env.HOME}/Documents/My Legal-agents`;
+const root = process.env.CASEBENCH_WORKSPACE || `${process.env.HOME}/Documents/CaseBench Workspace`;
 const python = process.env.CASEBENCH_PYTHON || `${process.env.HOME}/.local/bin/python3.12`;
 const view = resolve(import.meta.dirname, '../dist/skill/scripts/casebench_view.py');
 const read = (...args) => JSON.parse(execFileSync(python, [view, ...args], { encoding: 'utf8' }));

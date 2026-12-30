@@ -87,3 +87,36 @@ test('只取最近有效已发送引用，多案保留歧义，格式失效不�
   assert.equal(latestReferences([sent(`${valid}\n【案件引用：另案 · ISS-0002 · 另一争点】`)]).length, 2);
   assert.deepEqual(latestReferences([{ type: 'user/message', data: { source: { kind: 'casebench-reference' }, content: [{ type: 'text', text: valid }] } }]), []);
 });
+
+test('0.4 按会话环境跟随，拒绝同路径其他工作区、撤销目录及无归属会话', async () => {
+  const root = await realpath(await mkdtemp(resolve(tmpdir(), 'cb-env-')));
+  try {
+    const cwd = resolve(root, '主目录');
+    await mkdir(cwd);
+    const result = spawnSync(python, [resolve(scripts, 'matter.py'), 'init', '--root', root, '--name', '测试案件', '--actor', 'dsh'], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const matterPath = resolve(root, '测试案件');
+    const ctx = new Context(); new TypertRegistry(ctx);
+    let events = [];
+    ctx.provide('sessions', { get: () => ({ header: { cwd }, snapshotEvents: () => events }) });
+    const row = { id: 'w', defaultEnvironmentId: 'current', sessionIds: ['s'] };
+    const dirs = new Map([['current', [cwd, matterPath]], ['other', [cwd]]]);
+    ctx.provide('workspaceRegistry', {
+      list: () => [{ id: 'other', defaultEnvironmentId: 'other', sessionIds: [] }, row],
+      resolveBySession: id => id === 's' ? row : undefined,
+      environments: { get: id => dirs.has(id) ? { resources: dirs.get(id).map(path => ({ kind: 'dir', path })) } : undefined },
+    });
+    const service = new CaseBenchService(ctx, { root: cwd, python });
+    const args = { sessionId: 's', matterPath };
+    assert.equal((await service.remoteFollowSession({ sessionId: 's' })).context?.matter.path, matterPath);
+    await assert.rejects(service.remoteContext({ ...args, sessionId: 'unbound' }), /越过/);
+    events = [{ type: 'environment/change', data: { id: 'other' } }];
+    await assert.rejects(service.remoteContext(args), /越过/);
+    events.push({ type: 'environment/change', data: { id: 'current' } });
+    assert.equal((await service.remoteContext(args)).matter.path, matterPath);
+    dirs.set('current', [cwd]);
+    await assert.rejects(service.remoteContext(args), /越过/);
+    dirs.delete('current');
+    await assert.rejects(service.remoteContext(args), /环境|越过/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

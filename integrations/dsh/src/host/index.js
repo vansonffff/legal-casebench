@@ -1,4 +1,5 @@
 "";
+import { projectHandler } from './projects.js';
 import { spawn } from 'node:child_process';
 import { readFile, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -19,7 +20,7 @@ const SessionSeq = (value) => value;
 export const name = 'legal-casebench';
 export const inject = ['typert', 'sessions'];
 export const Config = Schema.object({
-  root: Schema.string().default('~/Documents/My Legal-agents'),
+  root: Schema.string().default('~/Documents/CaseBench Workspace'),
   python: Schema.string().default('python3.12'),
   // 会话可位于附加目录（多目录工作区），这些目录同样是已声明边界。
   // 未挂载 dsh-multi-project 时留空即退化为单目录工作区。
@@ -87,7 +88,7 @@ function invoke(python, command, values, signal) {
 export class CaseBenchService extends TypertRemoteService {
   constructor(ctx, config = {}) {
     super(ctx, 'casebench');
-    const root = expand(config.root || '~/Documents/My Legal-agents');
+    const root = expand(config.root || '~/Documents/CaseBench Workspace');
     const extraRoots = (config.extraRoots || []).map((entry) => expand(String(entry)));
     const python = config.python || 'python3.12';
 
@@ -104,11 +105,25 @@ export class CaseBenchService extends TypertRemoteService {
       finally { await handle.close(); }
     };
     const boundaries = async (sessionId, withEvents = false) => {
-      const info = await sessionInfo(sessionId, withEvents);
       const registry = optional('workspaceRegistry');
-      const registered = registry?.list().find((entry) => entry.sessionIds?.includes(sessionId)
-        || entry.path === info.header.cwd);
-      const shared = registered ? optional('workspaceDirs')?.dirsFor(registered.id) : undefined;
+      const native = registry?.environments;
+      const info = await sessionInfo(sessionId, withEvents || !!native);
+      // 同一路径可以对应多个工作区，仅按会话身份解析。旧宿主保留成员表查询。
+      const registered = !sessionId ? undefined : registry?.resolveBySession
+        ? registry.resolveBySession(sessionId)
+        : registry?.list().find(entry => entry.sessionIds?.includes(sessionId));
+      let shared;
+      if (native) {
+        // 已记录的环境优先，撤销或删除后不能回退到其他工作区的授权。
+        const change = info.events.findLast(event => event.type === 'environment/change');
+        const id = change ? change.data?.id : registered?.defaultEnvironmentId;
+        const environment = id ? native.get(id) : undefined;
+        if ((change || registered) && !environment) throw new Error('当前会话环境已不可用，请核对工作区配置');
+        const dirs = (environment?.resources ?? []).filter(item => item.kind === 'dir').map(item => item.path);
+        shared = { dirs };
+      } else if (registered) {
+        shared = optional('workspaceDirs')?.dirsFor(registered.id);
+      }
       const candidates = [root, ...extraRoots, registered?.path, info.header.cwd, ...(shared?.dirs || [])].filter(Boolean);
       const roots = [];
       for (const candidate of candidates) {
@@ -149,6 +164,17 @@ export class CaseBenchService extends TypertRemoteService {
       }
       return invokeScript(python, script, command, values);
     };
+    let projects;
+    ctx.inject(['workplaceCases'], scoped => {
+      scoped.effect(() => {
+        projects = scoped.workplaceCases;
+        return () => { projects = undefined; };
+      });
+    });
+    this.remoteProject = projectHandler({
+      service:this, getProjects:()=>projects, roots:[root,...extraRoots], boundaries,
+      inspect:path=>invokeScript(python,resolve(packageRoot,'src/host/project_identity.py'),'inspect',[path]),
+    });
     this.remoteWorkpaperRead = (args) => collaborate('read', args);
     this.remoteWorkpaperEdit = (args) => collaborate('edit', args);
     this.remoteWorkpaperSync = (args) => collaborate('reconcile', args);
@@ -187,7 +213,7 @@ export class CaseBenchService extends TypertRemoteService {
     };
     this.remoteFollowSession = async function remoteFollowSession(args) {
       const { roots, info, registered, shared } = await boundaries(args?.sessionId, true);
-      const meta = { sessionId: args?.sessionId, cwd: info.header.cwd || registered?.path || null };
+      const meta = { sessionId: args?.sessionId, cwd: info.header.cwd || registered?.path || shared?.dirs?.[0] || null };
       if (args?.matterPath) {
         const path = await matterPathOf(args.sessionId, args.matterPath);
         const context = checkedSnapshot(await invoke(python, 'context', ['--case-dir', path]), args);
@@ -476,7 +502,7 @@ function expansionFailure(issueId, matterName, error, key) {
 
 export function apply(ctx, config = {}) {
   const service = new CaseBenchService(ctx, config);
-  const root = expand(config.root || '~/Documents/My Legal-agents');
+  const root = expand(config.root || '~/Documents/CaseBench Workspace');
   const python = config.python || 'python3.12';
   const reference = (args) => service.remoteReference(args);
   // 4.0 Bundle 将唯一 common Skill 的组装结果注册到现有 DSH Skill Registry。

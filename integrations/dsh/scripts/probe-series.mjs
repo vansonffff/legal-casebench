@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 if (!process.env.CASEBENCH_PLAYWRIGHT) throw new Error('请用 CASEBENCH_PLAYWRIGHT 指定已有 Playwright Core 入口。');
 const { chromium } = await import(pathToFileURL(process.env.CASEBENCH_PLAYWRIGHT));
-const root = process.env.CASEBENCH_WORKSPACE || `${process.env.HOME}/Documents/My Legal-agents`;
+const root = process.env.CASEBENCH_WORKSPACE || `${process.env.HOME}/Documents/CaseBench Workspace`;
 const seriesName = process.env.CASEBENCH_SERIES;
 if (!seriesName) throw new Error('请用 CASEBENCH_SERIES 指定要验证的系列 Matter 名称（真实案件名不入库）。');
 const view = resolve(import.meta.dirname, '../dist/skill/scripts/casebench_view.py');

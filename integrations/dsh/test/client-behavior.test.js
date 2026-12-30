@@ -25,6 +25,7 @@ async function clientHarness() {
   };
   const jsx = (type, props, key) => ({ type, props: props || {}, key });
   vm.runInNewContext(await readFile(new URL('../client.js', import.meta.url), 'utf8'), {
+    document: { hidden: false, addEventListener() {}, removeEventListener() {} },
     window: { addEventListener() {}, removeEventListener() {}, innerHeight: 800, innerWidth: 1200, __ModuleLoader__: { load: ({ factory }) => { helpers = factory((name) => name === 'react' ? React : { jsx, jsxs: jsx }).uiHelpers; } } },
     setTimeout, clearTimeout, setInterval, clearInterval,
   });
@@ -566,4 +567,189 @@ test('5.3.2 溢出箭头按实测边界显隐，点击只滚动不切模块', as
     el.scrollWidth=el.clientWidth;el.scrollLeft=0;nodes(tree,n=>n.props.className==='cbw-tabs')[0].props.onScroll();tree=harness.renderComponent(harness.helpers.WorkpaperTabs,props);
     assert.equal(nodes(tree,n=>n.props.className==='cbw-tab-arrow cb-quiet-nav').length,0);
   } finally {harness.dispose();}
+});
+
+test('融合模式 ProjectCase 切到 workpaper 无 TDZ 崩溃且内联 onDashboard 不触发重复循环', async () => {
+  const harness = await clientHarness();
+  let calls = 0, lastDash;
+  const remote = {
+    project: async ({ action }) => {
+      if (action === 'state') return { ok: true, value: { version: 'v1', matter: { matterId: 'M-1', name: '示例案', path: '/root/M-1', role: 'plaintiff', stage: 'second-instance' }, sessionId: 's1' } };
+      if (action === 'summary') return { ok: true, value: { proceedings: 1, facts: 2, issues: 1, pending_open: 1, pending_items: [{ id: 'P-1', title: '核对回单' }], next_event: null, recent_artifacts: [] } };
+      if (action === 'context') return { ok: true, value: context('示例案') };
+      if (action === 'workpaperRead') return { ok: true, value: { status: 'ready', path: 'w.md', matter_id: 'M-1', document_hash: 'h', state_hash: 's', documents: [], blocks: [{ id: 'issues.ISS-0001.title', module: 'issues', kind: 'issue_title', heading: '1. 测试争点 (ISS-0001)', issue_refs: ['ISS-0001'], text: '' }, { id: 'issues.ISS-0001.position', module: 'issues', label: '当前判断', text: '判断正文' }], tasks: [], hidden: [], history: [], links: [] } };
+      return { ok: true, value: {} };
+    },
+  };
+  try {
+    const base = { remote, workspaceId: 'w1', projectId: 'p1', sessionId: 's1', embeddedHeader: true, onLinked() {}, navigate() {}, openFile() {} };
+    // 每次渲染都传入新函数引用，验证不会因内联回调造成 effect 死循环。
+    harness.renderComponent(harness.helpers.ProjectCase, { ...base, page: 'command', onDashboard: (d) => { calls++; lastDash = d; } });
+    await tick();
+    // 第二轮 render 拿到 state 后才会发起 summary；第三轮 render 收到 summary 结果并上报 onDashboard。
+    harness.renderComponent(harness.helpers.ProjectCase, { ...base, page: 'command', onDashboard: (d) => { calls++; lastDash = d; } });
+    await tick();
+    const afterCmd = harness.renderComponent(harness.helpers.ProjectCase, { ...base, page: 'command', onDashboard: (d) => { calls++; lastDash = d; } });
+    await tick();
+    assert.equal(lastDash?.pendingOpenCount, 1);
+    assert.ok(afterCmd);
+    const beforePaper = calls;
+    const paperTree = harness.renderComponent(harness.helpers.ProjectCase, { ...base, page: 'workpaper', onDashboard: (d) => { calls++; lastDash = d; } });
+    await tick();
+    const paperTree2 = harness.renderComponent(harness.helpers.ProjectCase, { ...base, page: 'workpaper', onDashboard: (d) => { calls++; lastDash = d; } });
+    assert.ok(nodes(paperTree2, (n) => n.type?.name === 'WorkpaperView').length === 1, 'workpaper 页应正常挂载 WorkpaperView');
+    assert.ok(!JSON.stringify(paperTree).includes('案件工作台显示失败'));
+    // 再次用全新内联引用重渲染，不应再触发 onDashboard。
+    harness.renderComponent(harness.helpers.ProjectCase, { ...base, page: 'workpaper', onDashboard: (d) => { calls++; lastDash = d; } });
+    assert.equal(calls - beforePaper, 0, '仅变更 onDashboard 函数引用不得重新触发上报');
+  } finally { harness.dispose(); }
+});
+
+test('融合模式 WorkpaperView 折叠目录后只渲染 1 枚展开目录按钮', async () => {
+  const harness = await clientHarness();
+  const remote = {
+    workpaperRead: async () => ({
+      ok: true,
+      value: {
+        status: 'ready', path: 'w.md', matter_id: 'M-1', document_hash: 'h', state_hash: 's', documents: [],
+        blocks: [
+          { id: 'issues.ISS-0001.title', module: 'issues', kind: 'issue_title', heading: '1. 测试争点 (ISS-0001)', issue_refs: ['ISS-0001'], text: '' },
+          { id: 'issues.ISS-0001.position', module: 'issues', label: '(1) 当前判断', text: '判断正文' },
+        ],
+        tasks: [], hidden: [], history: [], links: [],
+      },
+    }),
+  };
+  const integrated = { context: context('示例案'), related() {}, quote() {} };
+  try {
+    harness.renderComponent(harness.helpers.WorkpaperView, { integrated, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-fold', openFile() {}, onMaterials() {} });
+    await tick();
+    let tree = harness.renderComponent(harness.helpers.WorkpaperView, { integrated, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-fold', openFile() {}, onMaterials() {} });
+    const foldBtns = nodes(tree, (n) => n.props?.className === 'cb-rail-toggle');
+    assert.equal(foldBtns.length, 1);
+    assert.equal(foldBtns[0].props['aria-label'], '收起目录');
+    foldBtns[0].props.onClick();
+    tree = harness.renderComponent(harness.helpers.WorkpaperView, { integrated, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-fold', openFile() {}, onMaterials() {} });
+    const expandBtns = nodes(tree, (n) => n.props?.className === 'cb-rail-toggle');
+    assert.equal(expandBtns.length, 1, '折叠目录后不应重复渲染顶部工具条中的展开按钮');
+    assert.equal(expandBtns[0].props['aria-label'], '展开目录');
+  } finally { harness.dispose(); }
+});
+
+test('融合模式底稿无案件资料降级入口、无待办不显示待核0，争点详情在原地抽屉展示', async () => {
+  const harness = await clientHarness();
+  const remote = {
+    workpaperRead: async () => ({
+      ok: true,
+      value: {
+        status: 'ready', path: 'w.md', matter_id: 'M-1', document_hash: 'h', state_hash: 's', documents: [],
+        blocks: [
+          { id: 'issues.ISS-0001.title', module: 'issues', kind: 'issue_title', heading: '1. 测试争点 (ISS-0001)', issue_refs: ['ISS-0001'], text: '' },
+          { id: 'issues.ISS-0001.position', module: 'issues', label: '(1) 当前判断', text: '判断正文' },
+        ],
+        tasks: [], hidden: [], history: [], links: [],
+      },
+    }),
+  };
+  const ctx = {
+    matter: { id: 'M-1', name: '示例案', path: '/root/M-1' },
+    state_hash: 'a'.repeat(64),
+    issues: [{ issue_id: 'ISS-0001', title: '测试争点', status: 'active', note: '示例办案备注', fact_refs: [] }],
+    facts: [],
+    pending_items: [],
+  };
+  const integrated = { context: ctx, related() { throw new Error('不应整页跳转 related'); }, quote() {} };
+  try {
+    harness.renderComponent(harness.helpers.WorkpaperView, { integrated, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-drawer', openFile() {}, onMaterials() {} });
+    await tick();
+    let tree = harness.renderComponent(harness.helpers.WorkpaperView, { integrated, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-drawer', openFile() {}, onMaterials() {} });
+    const text = JSON.stringify(tree);
+    assert.ok(!text.includes('案件资料'), '无文件链接时不应再渲染案件资料降级按钮');
+    assert.ok(!text.includes('待核事项 0'), '无关联待办时不应渲染待核事项 0');
+    const detailBtn = nodes(tree, (n) => n.type === 'button' && Array.isArray(n.props?.children) && n.props.children.includes('争点详情'))[0];
+    assert.ok(detailBtn, '应提供争点详情按钮');
+    detailBtn.props.onClick();
+    tree = harness.renderComponent(harness.helpers.WorkpaperView, { integrated, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-drawer', openFile() {}, onMaterials() {} });
+    assert.equal(nodes(tree, (n) => n.props?.className === 'cb-drawer').length, 1, '应打开原地右侧抽屉');
+    assert.ok(JSON.stringify(tree).includes('示例办案备注'), '抽屉应直接展示当前争点详情与办案备注');
+    assert.ok(!JSON.stringify(tree).includes('搜索争点'), '不应先跳一遍搜索列表');
+  } finally { harness.dispose(); }
+});
+
+test('融合模式 openIssues 弹出居中争点引用弹层而非切入 ContextDetail', async () => {
+  const harness = await clientHarness();
+  let dash;
+  const remote = {
+    project: async ({ action }) => {
+      if (action === 'state') return { ok: true, value: { version: 'v1', matter: { matterId: 'M-1', name: '示例案', path: '/root/M-1', role: 'plaintiff', stage: 'second-instance' }, sessionId: 's1' } };
+      if (action === 'summary') return { ok: true, value: { proceedings: 1, facts: 0, issues: 1, pending_open: 0, pending_items: [], next_event: null, recent_artifacts: [] } };
+      if (action === 'context') return { ok: true, value: context('示例案') };
+      return { ok: true, value: {} };
+    },
+  };
+  try {
+    const base = { remote, workspaceId: 'w1', projectId: 'p1', sessionId: 's1', embeddedHeader: true, onLinked() {}, navigate() {}, openFile() {}, onDashboard: (d) => { if (d) dash = d; } };
+    harness.renderComponent(harness.helpers.ProjectCase, { ...base, page: 'sessions' });
+    await tick();
+    harness.renderComponent(harness.helpers.ProjectCase, { ...base, page: 'sessions' });
+    await tick();
+    harness.renderComponent(harness.helpers.ProjectCase, { ...base, page: 'sessions' });
+    assert.ok(dash?.openIssues);
+    assert.equal(dash.openMaterials, undefined, '不再上报 openMaterials');
+    assert.equal(dash.openOverview, undefined, '不再上报 openOverview');
+    dash.openIssues();
+    await tick();
+    const tree = harness.renderComponent(harness.helpers.ProjectCase, { ...base, page: 'sessions' });
+    assert.equal(nodes(tree, (n) => n.props?.className === 'cb-picker-modal').length, 1, '应弹出居中争点速选弹层');
+    assert.equal(nodes(tree, (n) => n.type?.name === 'ContextDetail').length, 0, '不得整页跳入旧 ContextDetail');
+  } finally { harness.dispose(); }
+});
+
+test('融合模式时间线空结构化事实隐藏事实核验清单，有数据时展示并打开抽屉，遮罩去模糊且返回按钮贴合文字', async () => {
+  const harness = await clientHarness();
+  const remote = {
+    workpaperRead: async () => ({
+      ok: true,
+      value: {
+        status: 'ready', path: 'w.md', matter_id: 'M-1', document_hash: 'h', state_hash: 's', documents: [],
+        blocks: [{ id: 'timeline.main', module: 'timeline', label: '事实与时间线', text: '已有事实表格' }],
+        tasks: [], hidden: [], history: [], links: [],
+      },
+    }),
+  };
+  const emptyCtx = { matter: { id: 'M-1', name: '示例案', path: '/root/M-1' }, state_hash: 'a'.repeat(64), issues: [], facts: [], pending_items: [] };
+  const richCtx = { ...emptyCtx, facts: [{ fact_id: 'FACT-0001', text: '合同签署日', kind: 'material_record', verification: { status: 'verified' } }] };
+  try {
+    harness.renderComponent(harness.helpers.WorkpaperView, { integrated: { context: emptyCtx, related() {}, quote() {} }, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-tl-empty', openFile() {}, onMaterials() {} });
+    await tick();
+    let tree = harness.renderComponent(harness.helpers.WorkpaperView, { integrated: { context: emptyCtx, related() {}, quote() {} }, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-tl-empty', openFile() {}, onMaterials() {} });
+    const tlNav = nodes(tree, (n) => typeof n.type === 'function' && n.type.name === 'PaperRail')[0];
+    assert.ok(tlNav);
+    tlNav.props.switchModule('timeline');
+    tree = harness.renderComponent(harness.helpers.WorkpaperView, { integrated: { context: emptyCtx, related() {}, quote() {} }, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-tl-empty', openFile() {}, onMaterials() {} });
+    assert.ok(!JSON.stringify(tree).includes('事实清单'), '无结构化事实时不显示事实清单按钮');
+    assert.ok(!JSON.stringify(tree).includes('事实核验清单'), '无结构化事实时不显示事实核验清单按钮');
+    const styleTexts = nodes(tree, (n) => n.type === 'style').map((n) => String(n.props?.children || '')).join('\n');
+    assert.ok(!styleTexts.includes('backdrop-filter:blur'), '抽屉与弹层遮罩不应使用全窗模糊');
+
+    const panelTree = harness.renderComponent(harness.helpers.PanelStyles, {});
+    const panelCss = String(panelTree.props?.children || '');
+    assert.ok(panelCss.includes('.cb-panel > button { align-self:flex-start; width:fit-content; }'), '直接挂在 .cb-panel 下的返回按钮应贴合文字宽度');
+
+    harness.renderComponent(harness.helpers.WorkpaperView, { integrated: { context: richCtx, related() {}, quote() {} }, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-tl-rich', openFile() {}, onMaterials() {} });
+    await tick();
+    let richTree = harness.renderComponent(harness.helpers.WorkpaperView, { integrated: { context: richCtx, related() {}, quote() {} }, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-tl-rich', openFile() {}, onMaterials() {} });
+    const tlNavRich = nodes(richTree, (n) => typeof n.type === 'function' && n.type.name === 'PaperRail')[0];
+    assert.ok(tlNavRich);
+    tlNavRich.props.switchModule('timeline');
+    richTree = harness.renderComponent(harness.helpers.WorkpaperView, { integrated: { context: richCtx, related() {}, quote() {} }, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-tl-rich', openFile() {}, onMaterials() {} });
+    const factBtn = nodes(richTree, (n) => n.type === 'button' && JSON.stringify(n.props?.children).includes('事实核验清单 1'))[0];
+    assert.ok(factBtn, '存在结构化事实时显示事实核验清单 1');
+    factBtn.props.onClick();
+    richTree = harness.renderComponent(harness.helpers.WorkpaperView, { integrated: { context: richCtx, related() {}, quote() {} }, remote, sessionId: 's1', matterPath: '/root/M-1', scope: 'test-tl-rich', openFile() {}, onMaterials() {} });
+    const drawer = nodes(richTree, (n) => n.props?.className === 'cb-drawer')[0];
+    assert.ok(drawer);
+    assert.equal(drawer.props['aria-label'], '事实核验清单');
+    assert.ok(JSON.stringify(drawer).includes('合同签署日'));
+  } finally { harness.dispose(); }
 });

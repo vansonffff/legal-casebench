@@ -18,7 +18,7 @@ import { pathToFileURL } from 'node:url';
 
 if (!process.env.CASEBENCH_PLAYWRIGHT) throw new Error('请用 CASEBENCH_PLAYWRIGHT 指定已有 Playwright Core 入口。');
 const { chromium } = await import(pathToFileURL(process.env.CASEBENCH_PLAYWRIGHT));
-const root = process.env.CASEBENCH_WORKSPACE || `${process.env.HOME}/Documents/My Legal-agents`;
+const root = process.env.CASEBENCH_WORKSPACE || `${process.env.HOME}/Documents/CaseBench Workspace`;
 const python = process.env.CASEBENCH_PYTHON || `${process.env.HOME}/.local/bin/python3.12`;
 const view = resolve(import.meta.dirname, '../dist/skill/scripts/casebench_view.py');
 const read = (...args) => JSON.parse(execFileSync(python, [view, ...args], { encoding: 'utf8' }));

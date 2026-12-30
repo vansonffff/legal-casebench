@@ -700,3 +700,44 @@ test('状态入口挂在插件页的组合包详情，不再注册设置分区',
   assert.equal(render({ kind: 'bundle', pkg: { name: 'dsh-legal-casebench' } })?.type?.name, 'PluginStatusBody');
   assert.equal(render({ kind: 'row', pkg: { name: 'dsh-legal-casebench' }, row: { rowId: 'legal-casebench' } })?.type?.name, 'PluginStatusBody');
 });
+
+test('融合目录以底稿区块标识分组，保留同名、未编号及多争点关联',async()=>{
+  const {issueGroups}= (await loadClient()).uiHelpers;
+  const blocks=[
+    {module:'overview',id:'overview.summary'},
+    {module:'issues',id:'issues.ISS-0001.title',kind:'issue_title',heading:'相同标题',issue_refs:['ISS-0001']},
+    {module:'issues',id:'issues.ISS-0001.position',issue_refs:['ISS-0001','ISS-0002']},
+    {module:'issues',id:'issues.local-2.title',kind:'issue_title',heading:'相同标题'},
+    {module:'issues',id:'issues.local-2.extra-4'},
+    {module:'issues',id:'issues.local-3.facts'},
+  ];
+  const groups=issueGroups(blocks);
+  assert.equal(groups.length,3);
+  assert.deepEqual(Array.from(groups,g=>g.blocks.length),[2,2,1]);
+  assert.deepEqual([...groups[0].ids],['ISS-0001','ISS-0002']);
+  assert.equal(groups[1].ids.size,0);
+  assert.notEqual(groups[0].key,groups[1].key);
+  assert.equal(groups[2].label,'争点 3');
+});
+
+test('导航序号只展示一次，金额、年份与小数不能被当作序号',async()=>{
+  const {navigationTitle}= (await loadClient()).uiHelpers;
+  assert.equal(navigationTitle('1. 110万元款项性质'),'110万元款项性质');
+  assert.equal(navigationTitle('2、3.5%计息标准'),'3.5%计息标准');
+  assert.equal(navigationTitle('（三）押金能否退还'),'押金能否退还');
+  assert.equal(navigationTitle('110.50万元'),'110.50万元');
+  assert.equal(navigationTitle('2025.12.01的付款'),'2025.12.01的付款');
+});
+
+test('融合标题剥离重复序号与尾部 ISS 编号，底稿目录取消沉底并保留折叠与编号胶囊', async () => {
+  const { cleanIssueTitle } = (await loadClient()).uiHelpers;
+  assert.equal(cleanIssueTitle('1. 86万元款项性质及是否重复受偿 (ISS-0001)'), '86万元款项性质及是否重复受偿');
+  assert.equal(cleanIssueTitle('2、违约金标准（ISS-0012）'), '违约金标准');
+  assert.equal(cleanIssueTitle('110.50万元'), '110.50万元');
+  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8');
+  assert.ok(!/\.cb-catalog \.cb-extras\{[^}]*margin-top:auto/.test(source), '修改记录与查看 Markdown 不得用 margin-top:auto 沉底');
+  assert.ok(/\.cb-catalog \.cb-extras\{margin-top:12px;/.test(source));
+  assert.ok(/cb-rail-toggle/.test(source));
+  assert.ok(/cb-issue-code/.test(source));
+  assert.ok(/cb-quote-btn/.test(source));
+});

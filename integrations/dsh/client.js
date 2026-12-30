@@ -19,6 +19,7 @@ window.__ModuleLoader__.load({
     const KIND = 'casebench';
     const INVOCATIONS = [
       { method: 'status', implementation: 'remoteStatus', parameters: [] },
+      { method: 'project', implementation: 'remoteProject', parameters: [{ name: 'args' }] },
       { method: 'workspace', implementation: 'remoteWorkspace', parameters: [] },
       { method: 'matter', implementation: 'remoteMatter', parameters: [{ name: 'args' }] },
       { method: 'context', implementation: 'remoteContext', parameters: [{ name: 'args' }] },
@@ -103,8 +104,9 @@ window.__ModuleLoader__.load({
     const BUTTON = { ...ROW, width: 'auto', minHeight: CONTROL_HEIGHT, borderRadius: '12px',
       border: `1px solid ${BORDER}`, padding: '6px 12px' };
     const QUIET = {
+      display: 'inline-flex', alignItems: 'center', alignSelf: 'flex-start', width: 'fit-content',
       border: 'none', background: 'transparent', color: TEXT_SECONDARY,
-      font: 'inherit', fontSize: FONT, lineHeight: LH_BODY, padding: '6px 0', borderRadius: '8px',
+      font: 'inherit', fontSize: FONT, lineHeight: LH_BODY, padding: '4px 8px', borderRadius: '8px',
       cursor: 'pointer', textAlign: 'left', minHeight: 32,
     };
     // 面包屑是 13/20（§15）：必须内联下发——QUIET 已经把字号写在行内，CSS 规则压不过它
@@ -155,6 +157,8 @@ window.__ModuleLoader__.load({
       .cb-panel button:not(:disabled):not(.cb-primary):not(.cb-tab):not(.cbw-tab):not([role="tab"]):not(.cb-quiet-nav):hover,
       .cb-panel summary:not(.cb-current-summary):hover { background:var(--plugin-interactive-hover)!important; }
       .cb-panel button:not(:disabled):not(.cb-primary):not(.cb-tab):not(.cbw-tab):not([role="tab"]):not(.cb-quiet-nav):active { background:var(--plugin-interactive-active)!important; }
+      .cb-panel > button { align-self:flex-start; width:fit-content; }
+      .cb-panel > button:not(.cb-primary), .cb-panel .cb-breadcrumb > button:first-child { margin-inline-start:-8px; }
       .cb-panel :is(button,input,select,a,summary):focus-visible { outline:2px solid #1c80ff; outline-offset:3px; }
       .cb-panel input[placeholder^="搜索"]:focus { outline:none; box-shadow:none; }
       .cb-panel :is(button,input,select):disabled { opacity:.5; cursor:not-allowed; }
@@ -383,7 +387,7 @@ window.__ModuleLoader__.load({
         'restructuring-advisor': '重整顾问', other: '其他' },
       status: { active: '进行中', closed: '已结案', 'appeal-filed': '已提起上诉', appealed: '已上诉',
         withdrawn: '已撤回', scheduled: '已安排', completed: '已完成', cancelled: '已取消', pending: '待处理' },
-      kind: { research: '检索成果', analysis: '分析成果', final: '定稿成果', legacy_file: '历史定稿文件',
+      kind: { research: '检索成果', analysis: '分析成果', final: '定稿成果', draft: '过程稿', legacy_file: '历史定稿文件',
         litigation: '诉讼', bankruptcy: '破产', 'non-litigation': '非诉', other: '其他' },
       authority: { statute: '法律规范', case: '参考案例' },
       verification: {
@@ -1138,7 +1142,7 @@ window.__ModuleLoader__.load({
     .cbw-task-result{border-left:2px solid ${BORDER};padding-left:12px;margin-top:10px;font-size:13px;line-height:22px}.cbw-task.done .cbw-tasktitle{font-weight:500;color:${TEXT_SECONDARY}}
     .cbw-archived{border-top:1px solid ${BORDER};padding-top:14px;margin-top:20px}.cbw-archived summary{font-size:12px;color:${TEXT_SECONDARY};cursor:pointer}.cbw-restore{display:flex;justify-content:space-between;gap:8px;margin:10px 0}
     .cbw-footer{flex:none;font-size:11px;line-height:18px;color:${TEXT_TERTIARY};border-top:1px solid ${BORDER};padding:8px 0}
-    .cbw-report{display:flex;flex-direction:column;min-height:0;height:100%}.cbw-reporthead{flex:none;display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid ${BORDER}}.cbw-reportbody{flex:1;min-height:0;overflow:auto;padding:20px 0 32px}.cbw-history{padding:12px 0;border-bottom:1px solid ${BORDER};font-size:13px;line-height:22px}
+    .cbw-report{display:flex;flex-direction:column;min-height:0;height:100%}.cbw-reporthead{flex:none;display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid ${BORDER}}.cbw-reporthead > button:first-child{margin-inline-start:-8px}.cbw-reportbody{flex:1;min-height:0;overflow:auto;padding:20px 0 32px}.cbw-history{padding:12px 0;border-bottom:1px solid ${BORDER};font-size:13px;line-height:22px}
 
     .cbw{container-type:inline-size;min-width:0}.cbw-reading>*{min-width:0}
     .cbw-discovery{margin:16px 0;font-size:14px;line-height:24px;overflow-wrap:anywhere}
@@ -1270,8 +1274,188 @@ window.__ModuleLoader__.load({
           ? jsx('div', { className: 'cbw-error', role: 'alert', children: error })
           : jsx('div', { className: 'cbw-meta', role: 'status', children: '正在读取律师工作底稿…' }) })] });
     }
-    function WorkpaperView({ remote, sessionId, matterPath, inputActions, openFile, onMaterials, scope }) {
+const paperIcons={
+panel:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M9 4v16',
+size:'M5 3h14v18H5zM10 18h4',wide:'M2 4h20v13H2zM8 21h8M12 17v4',
+more:'M4 12h.2m7.7 0h.2m7.7 0h.2',doc:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4',
+clock:'M4 7a9 9 0 1 1-1 8M3 3v5h5M12 7v5l3 2',
+chart:'M4 20V4M4 20h17M8 15l4-5 3 3 5-7',scale:'M12 3v17M7 21h10M3 7l9-2 9 2M5 7l-3 8h6zM19 7l-3 8h6zM2 15q3 4 6 0M16 15q3 4 6 0',
+flag:'M5 21V4q4-2 8 0t7 0v10q-4 2-7 0t-8 0',check:'M5 5h3M16 5h3v16H5V5M9 3h6v4H9zM8 14l3 3 5-6',
+md:'M3 5h18v14H3zM6 15V9l3 3 3-3v6M17 9v6m-2-2 2 2 2-2',
+edit:'M14 5l5 5M4 20l1-5L17 3q1-1 2 0l2 2q1 1 0 2L9 19z',ai:'M11 3q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9M19 2v5M16.5 4.5h5',
+right:'M9 6l6 6-6 6',down:'M6 9l6 6 6-6',x:'M6 6l12 12M18 6L6 18',link:'M10 14l4-4M8 10l-3 3a4 4 0 0 0 6 6l3-3M10 8l3-3a4 4 0 0 1 6 6l-3 3',
+quote:'M4 6h6v7l-4 5H4l3-5H4zM14 6h6v7l-4 5h-2l3-5h-3z',list:'M4 6h1M4 12h1M4 18h1M9 6h11M9 12h11M9 18h11',
+chat:'M3 4h18v13H9l-5 4V17H3zM7 9h10M7 13h5',calendar:'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4'};
+    // 融合页沿用底稿编辑器和 Core 数据，目录仅改变浏览位置。
+    const verticalCSS = `
+    .cb-book{display:flex;flex:1;min-height:0;min-width:0;container:book / inline-size;color:${TEXT_PRIMARY}}
+    .cb-book *{box-sizing:border-box}
+    .cb-book svg{flex:none;width:17px;height:17px}
+    .cb-book .cb-catalog{display:flex;flex-direction:column;flex:none;width:clamp(196px,21cqw,247px);overflow-y:scroll;overflow-x:hidden;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-border-l2,#9996) transparent;padding:22px 19px 16px 0;border-right:1px solid ${BORDER}}
+    .cb-book .cb-catalog::-webkit-scrollbar,.cb-book .cbw-reading::-webkit-scrollbar{width:7px}
+    .cb-book .cb-catalog::-webkit-scrollbar-thumb,.cb-book .cbw-reading::-webkit-scrollbar-thumb{background:color-mix(in srgb,currentColor 16%,transparent);border-radius:6px}
+    .cb-catalog button{display:flex;align-items:center;gap:11px;min-height:39px;flex:none;width:100%;padding:6px 11px;margin:0 0 3px;border:0;border-radius:8px;background:transparent;color:${TEXT_SECONDARY};font:inherit;font-size:14px;cursor:pointer;text-align:left}
+    .cb-catalog button:hover{background:${HOVER}}
+    .cb-catalog button[aria-current]{color:${TEXT_PRIMARY};background:color-mix(in srgb,currentColor 7%,transparent);font-weight:500}
+    .cb-catalog .cb-short{display:none}
+    .cb-catalog .cb-children{border-left:1px solid ${BORDER};margin:6px 0 10px 19px;padding-left:12px}
+    .cb-children button{position:relative;min-height:32px;gap:9px;font-size:13px;padding:6px 6px;margin:1px 0;line-height:20px}
+    .cb-children button span:first-child{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}
+    .cb-children button span:last-child{min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+    .cb-children button[aria-current]{color:var(--dsw-alias-state-business-primary,#4674cd);background:transparent}
+    .cb-children button[aria-current]:before{content:"";position:absolute;left:-14px;top:7px;bottom:7px;width:2px;background:currentColor;border-radius:2px}
+    .cb-catalog .cb-extras{margin-top:12px;border-top:1px solid ${BORDER};padding-top:10px}
+    .cb-extras button{font-size:13px;min-height:34px}
+    .cb-book .cbw{height:auto;flex:1;min-width:0;max-width:930px;margin-inline:auto}
+    .cb-book:not(.cb-folded) .cbw{padding-left:clamp(24px,4cqw,52px)}
+    .cb-book .cbw-reading{padding:22px 3px 36px;scrollbar-width:thin;scrollbar-gutter:stable;scrollbar-color:var(--dsw-alias-border-l2,#9996) transparent;overflow-wrap:anywhere}
+    .cb-book .cbw-reading p{font-size:14px;line-height:1.85}
+    .cb-book .cbw-issue{border:0;margin:0;padding:0}
+    .cb-book .cbw-blockhead{min-height:28px;margin-bottom:6px;align-items:center}
+    .cb-book .cbw h4{padding-top:0;font-size:15px;line-height:22px;font-weight:500}
+    .cb-book .cbw-block{margin-bottom:24px}
+    .cb-book .cbw-actions button,.cb-book .cbw .cb-inline button{font-size:13px;padding:4px 6px;min-height:30px;display:inline-flex;align-items:center;gap:6px}
+    .cb-book .cbw .cb-inline{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;min-width:0;font-size:13px;color:${TEXT_TERTIARY}}
+    .cb-book .cb-inline svg{width:15px;height:15px}
+    .cb-book .cb-inline select{font:inherit;width:auto;max-width:100%;background:transparent;color:${TEXT_SECONDARY};border:0;padding:3px}
+    .cb-book .cbw .cb-title{font-size:20px;font-weight:500;line-height:1.5;margin:12px 0}
+    .cb-book .cbw .cb-links{margin:0 0 18px;padding:0 0 14px;border-bottom:1px solid ${BORDER}}
+    .cb-book .cbw .cb-links button{padding-inline:0;margin-right:10px}
+    .cb-book .cbw .cb-links button.cb-link-muted{color:${TEXT_TERTIARY}}
+    .cb-book .cbw .cb-links button.cb-link-muted:hover{color:${TEXT_SECONDARY}}
+    .cb-book .cbw button.cb-rail-toggle{width:28px;height:28px;min-height:28px;padding:0;justify-content:center;border-radius:7px;color:${TEXT_SECONDARY}}
+    .cb-book .cb-issue-code{display:inline-flex;align-items:center;height:19px;padding:0 6px;border-radius:5px;background:color-mix(in srgb,currentColor 6%,transparent);color:${TEXT_SECONDARY};font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:16px;white-space:nowrap}
+    .cb-book .cbw button.cb-quote-btn{height:28px;min-height:28px;padding:0 10px;border-radius:7px;border:1px solid ${BORDER};color:${TEXT_PRIMARY};font-size:12px;line-height:18px;font-weight:500}
+    .cb-book .cbw .cb-end{justify-content:space-between;margin-top:24px;border-top:1px solid ${BORDER};padding-top:10px}
+    .cb-book .cbw .cb-end button{max-width:100%;text-align:left;white-space:normal}
+    .cb-book .cbw > .cbw-candidate{max-height:55%;overflow:auto}
+    .cb-book .cb-long~svg{margin-left:auto}
+    .cb-book .cbw button.cb-paper-count{height:26px;min-height:26px;padding:0 8px;border-radius:6px;background:color-mix(in srgb,currentColor 6%,transparent);color:${TEXT_PRIMARY};font-variant-numeric:tabular-nums;border:0;flex:none}
+    .cb-book .cbw button.cb-paper-count[aria-expanded=true]{color:${TEXT_PRIMARY};background:${HOVER}}
+    .cb-book .cbw button.cb-document-select{width:100%;max-width:100%;flex:none}
+    .cb-book .cb-evidence{padding:6px 0 16px;display:flex;flex-wrap:wrap;gap:8px}
+    .cb-book .cb-evidence button,.cb-book .cbw button.cbw-link{border-radius:5px;background:color-mix(in srgb,#547fe3 10%,transparent)!important;text-decoration:none;font-size:12px;color:var(--dsw-alias-state-business-primary,#4674cd);margin:0 2px 0 0;padding:0 5px;line-height:18px;min-height:19px}
+    @media (hover:hover) and (pointer:fine){
+      .cb-book .cbw-block:not(:hover):not(:focus-within)>.cbw-blockhead .cbw-actions{opacity:0.55}
+    }
+    .cb-drawer-backdrop,.cb-picker-backdrop{position:fixed;inset:0;z-index:2147483050;display:flex}
+    .cb-drawer-backdrop{justify-content:flex-end;background:rgba(15,23,42,.12)}
+    .cb-picker-backdrop{align-items:center;justify-content:center;padding:20px;background:rgba(15,23,42,.2)}
+    .cb-drawer{width:min(440px,calc(100vw - 24px));height:100%;display:flex;flex-direction:column;background:var(--dsw-alias-bg-layer-1,#fff);color:${TEXT_PRIMARY};border-left:1px solid var(--dsw-alias-border-l2,#e5e7eb);box-shadow:0 16px 40px rgba(0,0,0,.14)}
+    .cb-picker-modal{width:min(480px,calc(100vw - 32px));max-height:min(560px,calc(100dvh - 48px));display:flex;flex-direction:column;border-radius:12px;border:1px solid var(--dsw-alias-border-l2,#e5e7eb);background:var(--dsw-alias-bg-layer-1,#fff);color:${TEXT_PRIMARY};box-shadow:0 16px 40px rgba(0,0,0,.16);overflow:hidden}
+    .cb-overlay-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--dsw-alias-border-l2,#e5e7eb)}
+    .cb-overlay-head h4{margin:0;font-size:14px;line-height:20px;font-weight:500;color:${TEXT_PRIMARY}}
+    .cb-overlay-close{flex:none;width:28px;height:28px;min-height:28px;padding:0;border:0;border-radius:7px;background:transparent;color:${TEXT_SECONDARY};display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+    .cb-overlay-close:hover{background:${HOVER};color:${TEXT_PRIMARY}}
+    .cb-overlay-search{padding:12px 16px 8px;flex:none}
+    .cb-overlay-search input{width:100%;height:32px;min-height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,#e5e7eb);background:var(--dsw-alias-bg-layer-1,#fff);color:${TEXT_PRIMARY};font-size:13px;line-height:18px;box-sizing:border-box}
+    .cb-overlay-body{flex:1;min-height:0;overflow-y:auto;padding:12px 16px 20px;display:grid;align-content:start;gap:12px}
+    .cb-mini-section{display:grid;gap:6px}
+    .cb-mini-label{font-size:12px;line-height:18px;font-weight:500;color:${TEXT_SECONDARY}}
+    .cb-mini-note{margin:0;padding:10px 12px;border-radius:10px;background:${SURFACE};font-size:13px;line-height:20px;color:${TEXT_PRIMARY};white-space:pre-wrap;overflow-wrap:anywhere}
+    .cb-mini-list{display:grid;gap:0;border:1px solid var(--dsw-alias-border-l2,#e5e7eb);border-radius:10px;padding:0 12px;background:var(--dsw-alias-bg-layer-1,#fff)}
+    .cb-mini-row{display:flex;align-items:flex-start;gap:10px;padding:10px 0;min-width:0}
+    .cb-mini-row + .cb-mini-row{border-top:1px solid var(--dsw-alias-border-l2,#e5e7eb)}
+    .cb-mini-row input[type=checkbox]{flex:none;width:15px;height:15px;margin:2.5px 0 0;accent-color:var(--dsw-alias-state-business-primary,#4D6BFE);cursor:pointer}
+    .cb-mini-copy{flex:1;min-width:0;display:grid;gap:3px}
+    .cb-mini-title{font-size:13px;line-height:20px;font-weight:400;color:${TEXT_PRIMARY};overflow-wrap:anywhere}
+    .cb-mini-title[data-done=true]{color:${TEXT_SECONDARY};text-decoration:line-through}
+    .cb-mini-meta{font-size:12px;line-height:17px;color:${TEXT_SECONDARY};overflow-wrap:anywhere}
+    .cb-mini-action{flex:none;height:26px;min-height:26px;padding:0 9px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2,#e5e7eb);background:transparent;color:${TEXT_PRIMARY};font-size:12px;line-height:18px;font-weight:500;cursor:pointer;white-space:nowrap}
+    .cb-mini-action:hover:not(:disabled){background:${HOVER}}
+    .cb-mini-empty{margin:0;padding:8px 0;font-size:13px;line-height:20px;color:${TEXT_SECONDARY}}
+    @container book (max-width:710px){
+      .cb-book .cb-catalog{width:137px;padding:15px 9px 10px 0}
+      .cb-catalog button{font-size:13px;padding:4px;gap:6px}
+      .cb-catalog .cb-children{margin-left:5px;padding-left:7px}
+      .cb-children button[aria-current]:before{left:-9px}
+      .cb-book:not(.cb-folded) .cbw{padding-left:14px}
+      .cb-book .cbw .cb-title{font-size:18px}
+      .cb-book .cbw-reading p{font-size:14px}
+      .cb-book .cbw-reading{padding-top:12px}
+      .cb-catalog .cb-short+svg{display:none}
+    }
+    @container book (max-width:450px){
+      .cb-book .cb-catalog{width:55px;padding-right:6px}
+      .cb-catalog button{flex-direction:column;gap:3px;justify-content:center;font-size:11px;min-height:50px}
+      .cb-catalog .cb-long,.cb-catalog .cb-children{display:none}
+      .cb-catalog .cb-short{display:inline}
+      .cb-book:not(.cb-folded) .cbw{padding-left:10px}
+      .cb-book .cbw .cb-inline{gap:2px 6px}
+      .cb-book .cbw .cb-inline .cb-icon-text{display:none}
+      .cb-book .cbw .cb-inline button:has(.cb-icon-text){padding:3px 5px}
+      .cb-book .cbw .cb-inline button{font-size:12px;margin:0}
+    }`;
+    function glyph(name) {
+      return jsx('svg', {viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,
+        strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,children:jsx('path',{d:paperIcons[name]})});
+    }
+    // 仅移除可明确辨识的标题编号，保留金额、日期、小数和案号。
+    function navigationTitle(text) {
+      return text.replace(/^\s*(?:(?:\d{1,3}[.．](?!\d)|\d{1,3}[、)]|[一二三四五六七八九十百]+、|[（(][一二三四五六七八九十百\d]+[）)])\s*)/u,'') || text;
+    }
+    // 融合大标题展示：在 navigationTitle 基础上剥离尾部 (ISS-0001) 等内部编号，编号改放面包屑胶囊。
+    function cleanIssueTitle(text) {
+      const stripped = navigationTitle(String(text || '')).replace(/\s*[（(]\s*ISS-\d+\s*[)）]\s*$/i, '').trim();
+      return stripped || text;
+    }
+    function issueGroups(blocks) {
+      const groups=new Map();
+      for(const b of blocks) {
+        if(b.module!=='issues') continue;
+        const key=blockKey(b);
+        if(!groups.has(key)) groups.set(key,{key,blocks:[],ids:new Set()});
+        const group=groups.get(key);
+        group.blocks.push(b);
+        if(b.kind==='issue_title') group.title=b;
+        for(const id of b.issue_refs||[]) group.ids.add(id);
+      }
+      return [...groups.values()].map((g,i)=>({...g,index:i,
+        label:g.title?.heading?.trim() || [...g.ids].join('、') || '争点 '+(i+1)}));
+    }
+    function PaperRail({module,history,groups,current,choose,switchModule,toggleHistory,openMD}) {
+      const [collapsed,setCollapsed]=useState(false);
+      const expanded=module==='issues'&&!history&&!collapsed;
+      function entry(id,text,short,symbol,active,run) {
+        return jsxs('button',{type:'button',title:text,'aria-label':text,'aria-current':active?'page':undefined,
+          'aria-expanded':id==='issues'&&groups.length>0?expanded:undefined,
+          onClick:run,children:[glyph(symbol),jsx('span',{className:'cb-long',children:text}),jsx('span',{className:'cb-short',children:short}),
+            id==='issues' && groups.length>0 && glyph(expanded?'down':'right')]},id);
+      }
+      return jsxs('nav',{className:'cb-catalog','aria-label':'底稿目录',children:[
+        ...WORKPAPER_TABS.flatMap(([id,name],i)=>{
+          const selected=id===module&&!history;
+          const button=entry(id,name,['概况','事实','进度','争点','策略','庭审'][i],
+            ['doc','clock','chart','scale','flag','check'][i],selected,()=>{
+              if(id==='issues' && selected && groups.length) {setCollapsed(x=>!x);return;}
+              setCollapsed(false);switchModule(id);
+            });
+          if(id!=='issues'||!expanded||!groups.length) return [button];
+          return [button,jsx('div',{className:'cb-children',children:groups.map(g=>jsxs('button',{
+            type:'button',title:g.label,'aria-current':current===g?'location':undefined,onClick:()=>choose(g.key),
+            children:[jsx('span',{children:String(g.index+1).padStart(2,'0')}),jsx('span',{children:navigationTitle(g.label)})]},g.key))},'children')];
+        }),
+        jsxs('div',{className:'cb-extras',children:[
+          entry('history',history?'返回底稿':'修改记录','记录','clock',history,toggleHistory),
+          entry('md','查看 Markdown','原文','md',false,openMD)]})
+      ]});
+    }
+    function WorkpaperView({ integrated, remote, sessionId, matterPath, inputActions, openFile, onMaterials, scope }) {
       const [view, setView] = useState(null), [module, setModule] = useState(workpaperViews.get(scope)?.module || 'issues');
+      const [materialKey,setMaterialKey]=useState(null);
+      const [railFolded,setRailFolded]=useState(false);
+      const [drawer,setDrawer]=useState(null);
+      const railHidden=Boolean(integrated?.hidden || railFolded);
+      useEffect(()=>{
+        if(!drawer || !globalThis.document?.addEventListener) return;
+        const onKey=e=>{ if(e.key==='Escape') setDrawer(null); };
+        globalThis.document.addEventListener('keydown',onKey);
+        return ()=>globalThis.document.removeEventListener('keydown',onKey);
+      },[!!drawer]);
+      const [selection,setSelection]=useState(()=>({path:workpaperViews.get(scope)?.path,key:workpaperViews.get(scope)?.issue}));
+      const groups=integrated&&view?.blocks?issueGroups(view.blocks):[];
+      const selectedKey=(selection.path===view?.path && groups.some(g=>g.key===selection.key)) ? selection.key : groups[0]?.key;
+      const positionKey=integrated ? JSON.stringify([view?.path,module,module==='issues'?selectedKey:null]) : module;
       const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState('');
       const [drafts, setDrafts] = useState(workpaperDrafts.get(scope)?.drafts || {}), [requests, setRequests] = useState(workpaperDrafts.get(scope)?.requests || {}), [taskDrafts, setTaskDrafts] = useState(workpaperDrafts.get(scope)?.taskDrafts || {});
       const [report, setReport] = useState(null), [history, setHistory] = useState(false), [comparison, setComparison] = useState(null);
@@ -1281,7 +1465,7 @@ window.__ModuleLoader__.load({
       useEffect(() => () => { workpaperDrafts.set(scope, draftSnapshot.current); }, [scope]);
       const viewRef = useRef(null), alive = useRef(true), reading = useRef(null), positions = useRef(workpaperDrafts.get(scope)?.positions || {}), requestedPath = useRef(workpaperViews.get(scope)?.path);
       const loading = useRef(false), generation = useRef(0), currentModule = useRef(module);
-      currentModule.current = module;
+      currentModule.current = positionKey;
       function keep(value) {
         if (!alive.current) return;
         viewRef.current = value;
@@ -1312,13 +1496,13 @@ window.__ModuleLoader__.load({
       }, [matterPath, sessionId]);
       function switchModule(next) {
         if (!history && reading.current) positions.current[currentModule.current] = reading.current.scrollTop;
-        setHistory(false); setModule(next); workpaperViews.set(scope, { module: next, path: requestedPath.current });
+        setHistory(false); setModule(next); workpaperViews.set(scope, { module: next, path: view?.path, issue:selectedKey });
       }
       function toggleHistory() {
         if (!history && reading.current) positions.current[currentModule.current] = reading.current.scrollTop;
         setHistory(!history);
       }
-      useEffect(() => { if (reading.current) reading.current.scrollTop = history ? 0 : positions.current[module] || 0; }, [module, report, history, view?.status]);
+      useEffect(() => { if (reading.current) reading.current.scrollTop = history ? 0 : positions.current[positionKey] || 0; }, [positionKey, report, history, view?.status]);
       const base = (value = viewRef.current) => ({ path: value.path, matter_id: value.matter_id, document_hash: value.document_hash, state_hash: value.state_hash });
       async function write(payload, after, method = 'workpaperEdit') {
         setBusy(payload.block_id || payload.task_id || 'save'); setError('');
@@ -1419,11 +1603,11 @@ window.__ModuleLoader__.load({
           jsx('div', { className: 'cbw-actions', style: { padding: 14, justifyContent: 'flex-end' }, children: jsx('button', { className: 'cbw-primary', disabled: !!busy, onClick: () => accept(hunks.map((_, i) => i), true), children: '采用剩余段落' }) }),
         ] }, c.candidate_id);
       }
-      function blockNode(b) {
+      function blockNode(b, primary=false) {
         const draft = drafts[b.id], candidate = (view.candidates || []).filter((c) => c.block_id === b.id);
         const impacts = (view.impacts || []).filter((c) => c.block_id === b.id);
         return jsxs('section', { className: 'cbw-block', 'data-block-id': b.id, children: [
-          jsxs('div', { className: 'cbw-blockhead', children: [jsx('h4', { children: b.label }), jsxs('div', { className: 'cbw-actions', children: [jsx('button', { onClick: () => editBlock(b), children: '编辑' }), jsx('button', { onClick: () => setRequests((all) => ({ ...all, [b.id]: all[b.id] || '' })), children: '✧ 请 AI 修改' }), (b.module === 'timeline' || b.id.endsWith('.facts')) && jsx('button', { disabled: !!busy, onClick: () => askAI(b, { kind: 'finding', instruction: '检查本段明确关联事实的主体、金额、时间、陈述差异及证据缺口；保留普通差异的可能解释。' }), children: '检查疑点' })] })] }),
+          jsxs('div', { className: 'cbw-blockhead', children: [jsx('h4', { children: b.label }), jsxs('div', { className: 'cbw-actions', children: [!primary && jsx('button', { onClick: () => editBlock(b), children: '编辑' }), !primary && jsx('button', { onClick: () => setRequests((all) => ({ ...all, [b.id]: all[b.id] || '' })), children: '✧ 请 AI 修改' }), (b.module === 'timeline' || b.id.endsWith('.facts')) && jsx('button', { disabled: !!busy, onClick: () => askAI(b, { kind: 'finding', instruction: '检查本段明确关联事实的主体、金额、时间、陈述差异及证据缺口；保留普通差异的可能解释。' }), children: '检查疑点' })] })] }),
           draft ? jsxs('div', { className: 'cbw-editor', children: [
             jsx('textarea', { 'aria-label': '编辑' + b.label, value: draft.text, onChange: (event) => setDrafts((all) => ({ ...all, [b.id]: { ...draft, text: event.target.value } })) }),
             jsx('div', { className: 'cbw-meta', children: '修改当前底稿口径；完整研究另行保留并提示同步。' }),
@@ -1454,35 +1638,206 @@ window.__ModuleLoader__.load({
       }
       if (!view) return WorkpaperLoading({ error });
       if (view.status === 'missing') return WorkpaperEmpty({ onMaterials });
+      const currentGroup = groups.find(g=>g.key===selectedKey) || groups[0];
+      function chooseIssue(key) {
+        if (reading.current && !history) positions.current[positionKey] = reading.current.scrollTop;
+        setSelection({path:view.path,key});
+        setHistory(false);
+        workpaperViews.set(scope,{module:'issues',path:view.path,issue:key});
+      }
+      function action(text,run,symbol,disabled=false) {
+        const compact=symbol==='edit'||symbol==='ai';
+        return jsxs('button',{type:'button',disabled,onClick:run,'aria-label':text,title:text,children:[symbol&&glyph(symbol),compact?jsx('span',{className:'cb-icon-text',children:text}):text]},text);
+      }
+      function integratedIssue(g) {
+        const title=g.title, body=g.blocks.filter(b=>b.kind!=='issue_title');
+        const ids=[...g.ids], context=integrated.context;
+        const matching=ids.length===1 ? (context?.issues||[]).filter(x=>x.issue_id===ids[0]) : [];
+        const issue=matching.length===1?matching[0]:null;
+        const facts=issue?(context.facts||[]).filter(f=>issue.fact_refs?.includes(f.fact_id)):[];
+        const pending=issue?(context.pending_items||[]).filter(t=>t.issue_ref===issue.issue_id):[];
+        const pendingOpen=pending.filter(t=>!isSettledPending(t.status)).length;
+        const tasks=issue?view.tasks.filter(t=>t.issue_ref===issue.issue_id):[];
+        // 仅展示在此争点正文明确引用且经 Core 判定为案内文件的材料。
+        const linkedFiles=new Map();
+        for(const {text} of g.blocks) {
+          for(const m of (text||'').matchAll(/\[([^\]\n]+)\]\(([^)\n]+)\)/g)) {
+            const link=view.links?.find(l=>l.kind==='file' && l.label===m[1] && l.target===m[2].trim().replace(/^<|>$/g,''));
+            if(link) linkedFiles.set(link.path,link);
+          }
+        }
+        const hasInlineFacts=g.blocks.some(b=>/\[事实\s*\d+[^\]]*\]\([^)]+\)|#fact/i.test(b.text||''));
+        const issueCode=ids.length===1?ids[0]:'';
+        const hasTitleContent=title && (drafts[title.id] || Object.hasOwn(requests,title.id) ||
+          (title.text||'').replace(/ISS-\d+/g,'').trim() || [...view.candidates||[],...view.impacts||[],...view.requests||[]].some(c=>c.block_id===title.id));
+        const foldBtn=!integrated?.hidden && jsx('button',{type:'button',className:'cb-rail-toggle',
+          'aria-label':railFolded?'展开目录':'收起目录',title:railFolded?'展开目录':'收起目录',
+          onClick:()=>setRailFolded(x=>!x),children:glyph('panel')});
+        return jsxs('article',{className:'cbw-issue',children:[
+          jsxs('div',{className:'cb-inline',children:[
+            foldBtn,
+            '争议焦点',glyph('right'),
+            jsx(integrated.picker||'select',{'aria-label':'切换争点',value:g.key,onChange:e=>chooseIssue(e.target.value),
+              ...(integrated.picker?{triggerLabel:String(g.index+1).padStart(2,'0')+' / '+String(groups.length).padStart(2,'0'),
+                wrapOptions:true,className:'cb-paper-count',listClassName:'dsh-wp-board-options',style:{height:26,padding:'0 8px',borderRadius:6}}:{}),
+              children:groups.map(row=>jsx('option',{value:row.key,title:row.label,children:(row.index+1)+' · '+navigationTitle(row.label)},row.key))}),
+            issueCode && jsx('span',{className:'cb-issue-code',children:issueCode}),
+            jsx('span',{style:{flex:1}}),
+            issue && jsxs('button',{type:'button',className:'cb-quote-btn',disabled:!!busy,
+              onClick:()=>integrated.quote(issue,context),children:[glyph('quote'),'引用到对话']})
+          ]}),
+          jsx('h3',{className:'cb-title',children:cleanIssueTitle(g.label)}),
+          jsxs('div',{className:'cb-inline cb-links',children:[
+            issue
+              ? (facts.length > 0
+                  ? jsx('button',{type:'button',onClick:()=>setDrawer({kind:'facts',issueId:issue.issue_id}),children:[glyph('list'),'关联事实 '+facts.length]})
+                  : jsx('button',{type:'button',className:'cb-link-muted',onClick:()=>switchModule('timeline'),children:[glyph('list'),hasInlineFacts?'事实与时间线':'关联事实 0']}))
+              : action('事实与时间线',()=>switchModule('timeline'),'list'),
+            linkedFiles.size > 0
+              ? action('相关材料 '+linkedFiles.size,()=>setMaterialKey(materialKey===g.key?null:g.key),'link')
+              : null,
+            issue && pending.length > 0
+              ? jsxs('button',{type:'button',className:pendingOpen===0?'cb-link-muted':undefined,
+                  onClick:()=>setDrawer({kind:'pending',issueId:issue.issue_id}),
+                  children:[glyph('check'),'待核事项 '+pendingOpen]})
+              : null,
+            issue && jsx('button',{type:'button',onClick:()=>setDrawer({kind:'issue',issueId:issue.issue_id}),children:[glyph('scale'),'争点详情']})
+          ]}),
+          materialKey===g.key && linkedFiles.size>0 && jsxs('div',{className:'cb-evidence',children:[
+            ...[...linkedFiles.values()].map(link=>jsx('button',{onClick:()=>openLink(link),title:link.path,children:link.label},link.path))]}),
+          hasTitleContent && blockNode(title),
+          ...body.map(b=>blockNode(b,false)),
+          tasks.length>0 && jsxs('section',{children:[jsx('h4',{children:'关联庭审准备'}),...tasks.map(taskNode)]}),
+          jsxs('div',{className:'cb-inline cb-end',children:[
+            jsxs('div',{children:[title&&action('改标题',()=>editBlock(title)),action('移出',()=>write({operation:'hide',issue_key:g.key}),null,!!busy)]}),
+            groups[g.index+1]?action('下一节　'+cleanIssueTitle(groups[g.index+1].label),()=>chooseIssue(groups[g.index+1].key)):
+              action('下一节　诉讼策略',()=>switchModule('strategy'))
+          ]})
+        ]},g.key);
+      }
       const groupKeys = [...new Set(view.blocks.filter((b) => b.module === 'issues').map(blockKey))];
       const visibleBlocks = view.blocks.filter((b) => b.module === module);
       const toolbar = jsxs('div', { className: 'cbw-toolbar', children: [
         jsx('span', { className: 'cbw-meta', children: Object.keys(drafts).length ? `${Object.keys(drafts).length}处未保存` : busy ? '正在保存…' : '共同底稿 · 已读取' }),
         jsxs('div', { className: 'cbw-actions', children: [jsx('button', { className: 'cb-quiet-nav', onClick: () => openFile(view.path), children: '打开 MD' }), jsx('button', { className: 'cb-quiet-nav', onClick: toggleHistory, children: history ? '返回底稿' : '修改记录' })] }),
       ] });
-      return jsxs('div', { className: 'cbw', children: [jsx('style', { children: WPCSS }),
+      const reader = jsxs('div', { className: 'cbw', children: [jsx('style', { children: WPCSS }),
         error && jsx('div', { className: 'cbw-error', role: 'alert', children: error }),
         report ? jsxs('div', { className: 'cbw-report', children: [jsxs('div', { className: 'cbw-reporthead', children: [jsx('button', { style: QUIET, onClick: () => setReport(report.parent || null), children: '← 返回' }), jsx('button', { onClick: () => openFile(report.path), children: '打开原文' })] }), jsx('div', { className: 'cbw-reportbody', children: md(report.text, report.links) })] }) : jsxs(React.Fragment, { children: [
-          toolbar,
-          view.documents.length > 1 && jsx('select', { 'aria-label': '选择子案底稿', value: view.path, onChange: (e) => { if ([drafts, requests, taskDrafts, hunkDrafts].some((value) => Object.keys(value).length)) { setNotice('请先保存或取消当前编辑，再切换底稿。'); return; } requestedPath.current = e.target.value; workpaperViews.set(scope, { module, path: e.target.value }); void load(); }, children: view.documents.map((d) => jsx('option', { value: d.path, children: d.title }, d.path)) }),
-          jsx(WorkpaperTabs, { module, history, onSwitch: switchModule }),
+          !integrated ? toolbar : (busy || Object.keys(drafts).length>0) && jsx('div',{className:'cbw-meta',children:busy?'正在保存…':Object.keys(drafts).length+' 处未保存'}),
+          view.documents.length > 1 && jsx(integrated?.picker||'select', {
+            ...(integrated?.picker?{className:'cb-document-select',listClassName:'dsh-wp-board-options',wrapOptions:true}:{}), 'aria-label': '选择子案底稿', value: view.path, onChange: (e) => { if ([drafts, requests, taskDrafts, hunkDrafts].some((value) => Object.keys(value).length)) { setNotice('请先保存或取消当前编辑，再切换底稿。'); return; } requestedPath.current = e.target.value; workpaperViews.set(scope, { module, path: e.target.value }); void load(); }, children: view.documents.map((d) => jsx('option', { value: d.path, children: d.title }, d.path)) }),
+          !integrated && jsx(WorkpaperTabs, { module, history, onSwitch: switchModule }),
           notice && jsxs('div', { className: 'cbw-note', role: 'status', children: [notice, notice.includes('确认输入框') && inputActions?.submit && jsx('button', { className: 'cbw-secondary', onClick: () => { inputActions.submit(); setNotice('已交给当前对话；模型完成后候选将在对应段落显示。'); }, children: '发送当前对话' }), jsx('button', { onClick: () => setNotice(''), children: '收起' })] }),
           comparison && jsxs('section', { className: 'cbw-candidate', children: [jsx('div', { className: 'cbw-candidatehead', children: comparison.message || '现稿已有另一份修改' }), jsx('div', { className: 'cbw-hunk', children: jsxs(React.Fragment, { children: [jsx('div', { className: 'cbw-meta', children: '页面现稿' }), jsx('div', { className: 'cbw-diff-old', children: comparison.current }), jsx('div', { className: 'cbw-meta', children: '本次修改 · 可手改' }), jsx('textarea', { value: comparison.incoming, 'aria-label': '合并后的内容', onChange: (e) => setComparison({ ...comparison, incoming: e.target.value }) }), jsxs('div', { className: 'cbw-actions', children: [jsx('button', { onClick: () => setComparison(null), children: '保留现稿，暂不合并' }), jsx('button', { className: 'cbw-primary', disabled: !!busy, onClick: () => write({ ...comparison.payload, ...base(), text: comparison.incoming, resolved: true }, () => { comparison.after?.(); setComparison(null); }, comparison.method), children: '采用比较后的内容' })] })] }) })] }),
-          jsx('div', { className: 'cbw-reading', ref: reading, onScroll: (event) => { if (!history) positions.current[currentModule.current] = event.currentTarget.scrollTop; }, role: 'tabpanel', children: history ? jsxs(React.Fragment, { children: [jsx('div', { className: 'cbw-intro', children: jsx('h3', { children: '修改记录' }) }), ...(view.history.length ? view.history.map((h,i) => jsxs('div', { className: 'cbw-history', children: [jsx('div', { children: ({edit:'修改底稿',external_md:'外部MD同步',hide:'移出当前争点',restore:'恢复争点',task:'办理事项',finding_accept:'采纳核实事项',finding_discard:'忽略发现'})[h.kind] || '底稿更新' }), jsx('div', { className: 'cbw-meta', children: h.at })] }, i)) : [jsx('p', { className: 'cbw-meta', children: '尚无页面修改记录，原有案件历史仍在共同目录中保留。' })])] }) : jsxs(React.Fragment, { children: [
-            jsxs('div', { className: 'cbw-intro', children: [jsx('h3', { children: WORKPAPER_TABS.find(([id]) => id === module)?.[1] }), jsx('div', { className: 'cbw-meta', children: module === 'timeline' ? '已有材料支持的事实按时间排列，待确定事实随后' : module === 'issues' ? '直接修改当前口径，或逐段采用AI候选' : module === 'tasks' ? '核实结果与事实真实性分别记录' : '共同案件工作底稿' })] }),
+          jsx('div', { className: 'cbw-reading', ref: reading, onScroll: (event) => { if (!history) positions.current[currentModule.current] = event.currentTarget.scrollTop; }, role: integrated?'region':'tabpanel', 'aria-label':integrated?'底稿正文':undefined, children: history ? jsxs(React.Fragment, { children: [integrated && !integrated.hidden && jsx('div',{className:'cb-inline',children:jsx('button',{type:'button',className:'cb-rail-toggle','aria-label':railFolded?'展开目录':'收起目录',title:railFolded?'展开目录':'收起目录',onClick:()=>setRailFolded(x=>!x),children:glyph('panel')})}),integrated?.hidden && action('返回底稿',toggleHistory),jsx('div', { className: 'cbw-intro', children: jsx('h3', { children: '修改记录' }) }), ...(view.history.length ? view.history.map((h,i) => jsxs('div', { className: 'cbw-history', children: [jsx('div', { children: ({edit:'修改底稿',external_md:'外部MD同步',hide:'移出当前争点',restore:'恢复争点',task:'办理事项',finding_accept:'采纳核实事项',finding_discard:'忽略发现'})[h.kind] || '底稿更新' }), jsx('div', { className: 'cbw-meta', children: h.at })] }, i)) : [jsx('p', { className: 'cbw-meta', children: '尚无页面修改记录，原有案件历史仍在共同目录中保留。' })])] }) : jsxs(React.Fragment, { children: [
+            integrated && (integrated.hidden || module!=='issues' || !currentGroup) && jsxs('div',{className:'cb-inline cb-links',children:[
+              !integrated.hidden && jsx('button',{type:'button',className:'cb-rail-toggle','aria-label':railFolded?'展开目录':'收起目录',title:railFolded?'展开目录':'收起目录',onClick:()=>setRailFolded(x=>!x),children:glyph('panel')}),
+              integrated.hidden && jsx('select',{'aria-label':'选择底稿模块',value:module,onChange:e=>switchModule(e.target.value),children:WORKPAPER_TABS.map(([id,label])=>jsx('option',{value:id,children:label},id))}),
+              module==='timeline'&&(integrated.context?.facts?.length>0)&&action(`事实核验清单 ${integrated.context.facts.length}`,()=>setDrawer({kind:'facts'}),'list'),
+              module==='tasks'&&action('工作区任务',integrated.openTasks,'calendar'),
+              integrated.hidden&&action('修改记录',toggleHistory,'clock'),
+              integrated.hidden&&action('查看 Markdown',()=>openFile(view.path),'md')
+            ]}),
+            !integrated && jsxs('div', { className: 'cbw-intro', children: [jsx('h3', { children: WORKPAPER_TABS.find(([id]) => id === module)?.[1] }), jsx('div', { className: 'cbw-meta', children: module === 'timeline' ? '已有材料支持的事实按时间排列，待确定事实随后' : module === 'issues' ? '直接修改当前口径，或逐段采用AI候选' : module === 'tasks' ? '核实结果与事实真实性分别记录' : '共同案件工作底稿' })] }),
             view.needs_research_sync && module === 'issues' && jsx('div', { className: 'cbw-note', children: '底稿当前口径已有修改，相关完整研究需同步；历史论证和确认记录仍保留。' }),
-            module === 'tasks' ? (view.tasks.length ? view.tasks.map(taskNode) : jsx('p', { className: 'cbw-meta', children: '本底稿尚未关联当前待办。' })) : module === 'issues' ? groupKeys.map((key,index) => {
+            integrated && module==='tasks' && jsx('h3',{className:'cb-title',children:'庭审准备'}),
+            module === 'tasks' ? (view.tasks.length ? view.tasks.map(taskNode) : jsx('p', { className: 'cbw-meta', children: '本底稿尚未关联当前待办。' })) : module === 'issues' ? integrated ? (currentGroup ? integratedIssue(currentGroup) : empty('暂无争点')) : groupKeys.map((key,index) => {
               const group = view.blocks.filter((b) => blockKey(b) === key), title = group.find((b) => b.kind === 'issue_title');
-              return jsxs('article', { className: 'cbw-issue', children: [jsxs('div', { className: 'cbw-issuehead', children: [jsxs('div', { children: [jsx('h3', { children: title?.heading || `争点${index+1}` }), jsx('div', { className: 'cbw-meta', children: title?.issue_refs?.join('、') || '本底稿研究议题' })] }), jsxs('div', { className: 'cbw-actions', children: [title && jsx('button', { onClick: () => editBlock(title), children: '改标题' }), jsx('button', { disabled: !!busy, onClick: () => write({ operation: 'hide', issue_key: key }), children: '移出' })] })] }), title && drafts[title.id] && blockNode(title), ...group.filter((b) => b.kind !== 'issue_title').map(blockNode)] }, key);
-            }) : visibleBlocks.length ? visibleBlocks.map(blockNode) : jsx('p', { className: 'cbw-meta', children: '本底稿暂无此模块内容，原文保持。' }),
+              return jsxs('article', { className: 'cbw-issue', children: [jsxs('div', { className: 'cbw-issuehead', children: [jsxs('div', { children: [jsx('h3', { children: title?.heading || `争点${index+1}` }), jsx('div', { className: 'cbw-meta', children: title?.issue_refs?.join('、') || '本底稿研究议题' })] }), jsxs('div', { className: 'cbw-actions', children: [title && jsx('button', { onClick: () => editBlock(title), children: '改标题' }), jsx('button', { disabled: !!busy, onClick: () => write({ operation: 'hide', issue_key: key }), children: '移出' })] })] }), title && drafts[title.id] && blockNode(title), ...group.filter((b) => b.kind !== 'issue_title').map(b=>blockNode(b))] }, key);
+            }) : visibleBlocks.length ? visibleBlocks.map(b=>blockNode(b)) : jsx('p', { className: 'cbw-meta', children: '本底稿暂无此模块内容，原文保持。' }),
             module === 'issues' && view.hidden.length > 0 && jsxs('details', { className: 'cbw-archived', children: [jsx('summary', { children: `已移出的争点 · ${view.hidden.length}` }), ...view.hidden.map((item) => jsxs('div', { className: 'cbw-restore', children: [jsx('span', { children: item.title }), jsx('button', { disabled: !!busy, onClick: () => write({ operation: 'restore', issue_key: item.key }), children: '恢复' })] }, item.key)), jsx('div', { className: 'cbw-meta', children: '完整研究、来源和关联待办仍保留。' })] }),
           ] }) }),
-          jsx('div', { className: 'cbw-footer', children: '页面与MD双向同步 · 修改有记录 · AI候选采用前不改现稿' }),
+          !integrated && jsx('div', { className: 'cbw-footer', children: '页面与MD双向同步 · 修改有记录 · AI候选采用前不改现稿' }),
         ] }),
       ] });
+      if(!integrated) return reader;
+      const drawerCtx=integrated.context;
+      const drawerIssue=drawer?.issueId ? (drawerCtx?.issues||[]).find(x=>x.issue_id===drawer.issueId) : null;
+      const drawerFacts=drawerIssue ? (drawerCtx?.facts||[]).filter(f=>(drawerIssue.fact_refs||[]).includes(f.fact_id)) : (drawerCtx?.facts||[]);
+      const drawerPending=drawerIssue ? (drawerCtx?.pending_items||[]).filter(t=>t.issue_ref===drawerIssue.issue_id) : (drawerCtx?.pending_items||[]);
+      const drawerTitle=drawer?.kind==='issue' ? '争点详情' : drawer?.kind==='facts' ? (drawerIssue ? '关联事实' : '事实核验清单') : '待核事项';
+      const drawerNode=drawer && jsx('div',{className:'cb-drawer-backdrop',onClick:e=>{if(e.target===e.currentTarget)setDrawer(null);},children:jsxs('aside',{className:'cb-drawer',role:'dialog','aria-modal':'true','aria-label':drawerTitle,children:[
+        jsxs('header',{className:'cb-overlay-head',children:[
+          jsx('h4',{children:drawerIssue ? `${drawerTitle} · ${drawerIssue.issue_id}` : drawerTitle}),
+          jsx('button',{type:'button',className:'cb-overlay-close','aria-label':'关闭',onClick:()=>setDrawer(null),children:glyph('x')})
+        ]}),
+        jsxs('div',{className:'cb-overlay-body',children:[
+          drawer.kind==='issue' && drawerIssue && jsxs(React.Fragment,{children:[
+            jsxs('div',{className:'cb-mini-section',children:[
+              jsx('div',{className:'cb-mini-title',style:{fontWeight:500,fontSize:'14px'},children:cleanIssueTitle(drawerIssue.title || drawerIssue.issue_id)}),
+              jsx('div',{className:'cb-mini-meta',children:`${drawerIssue.issue_id} · 状态：${issueStatusLabel(drawerIssue.status)}`})
+            ]}),
+            drawerIssue.note && jsxs('div',{className:'cb-mini-section',children:[
+              jsx('div',{className:'cb-mini-label',children:'办案备注'}),
+              jsx('p',{className:'cb-mini-note',children:drawerIssue.note})
+            ]}),
+            jsxs('div',{className:'cb-mini-section',children:[
+              jsx('div',{className:'cb-mini-label',children:`关联事实 · ${drawerFacts.length}`}),
+              drawerFacts.length ? jsx('div',{className:'cb-mini-list',children:drawerFacts.map(f=>{
+                const done=factVerificationChecked(f.verification);
+                return jsxs('div',{className:'cb-mini-row',children:[
+                  integrated.toggleFact && jsx('input',{type:'checkbox',checked:done,disabled:!!busy,'aria-label':done?`取消核验 ${f.fact_id}`:`标记已核验 ${f.fact_id}`,onChange:e=>void integrated.toggleFact(f,e.target.checked)}),
+                  jsxs('div',{className:'cb-mini-copy',children:[
+                    jsx('span',{className:'cb-mini-title',children:f.text || '内容待核'}),
+                    jsx('span',{className:'cb-mini-meta',children:`${f.fact_id} · ${factKindLabel(f.kind)} · ${factVerificationLabel(f.verification)}`})
+                  ]})
+                ]},f.fact_id);
+              })}) : jsx('p',{className:'cb-mini-empty',children:'本争点暂无已登记关联事实'})
+            ]}),
+            jsxs('div',{className:'cb-mini-section',children:[
+              jsx('div',{className:'cb-mini-label',children:`待核事项 · ${drawerPending.length}`}),
+              drawerPending.length ? jsx('div',{className:'cb-mini-list',children:drawerPending.map(t=>{
+                const done=isSettledPending(t.status);
+                return jsxs('div',{className:'cb-mini-row',children:[
+                  integrated.togglePending && jsx('input',{type:'checkbox',checked:done,disabled:!!busy,'aria-label':done?`恢复待核 ${t.item_id}`:`完成待核 ${t.item_id}`,onChange:e=>void integrated.togglePending(t,e.target.checked)}),
+                  jsxs('div',{className:'cb-mini-copy',children:[
+                    jsx('span',{className:'cb-mini-title','data-done':done?'true':undefined,children:t.title || '待核事项'}),
+                    jsx('span',{className:'cb-mini-meta',children:`${t.item_id} · ${pendingStatusLabel(t.status)}${t.due?' · 截止 '+t.due:''}`})
+                  ]})
+                ]},t.item_id);
+              })}) : jsx('p',{className:'cb-mini-empty',children:'本争点无待核事项'})
+            ]})
+          ]}),
+          drawer.kind==='facts' && (drawerFacts.length ? jsx('div',{className:'cb-mini-list',children:drawerFacts.map(f=>{
+            const done=factVerificationChecked(f.verification);
+            return jsxs('div',{className:'cb-mini-row',children:[
+              integrated.toggleFact && jsx('input',{type:'checkbox',checked:done,disabled:!!busy,'aria-label':done?`取消核验 ${f.fact_id}`:`标记已核验 ${f.fact_id}`,onChange:e=>void integrated.toggleFact(f,e.target.checked)}),
+              jsxs('div',{className:'cb-mini-copy',children:[
+                jsx('span',{className:'cb-mini-title',children:f.text || '内容待核'}),
+                jsx('span',{className:'cb-mini-meta',children:`${f.fact_id} · ${factKindLabel(f.kind)} · ${factVerificationLabel(f.verification)}`})
+              ]})
+            ]},f.fact_id);
+          })}) : jsx('p',{className:'cb-mini-empty',children:'暂无关联事实'})),
+          drawer.kind==='pending' && (drawerPending.length ? jsx('div',{className:'cb-mini-list',children:drawerPending.map(t=>{
+            const done=isSettledPending(t.status);
+            return jsxs('div',{className:'cb-mini-row',children:[
+              integrated.togglePending && jsx('input',{type:'checkbox',checked:done,disabled:!!busy,'aria-label':done?`恢复待核 ${t.item_id}`:`完成待核 ${t.item_id}`,onChange:e=>void integrated.togglePending(t,e.target.checked)}),
+              jsxs('div',{className:'cb-mini-copy',children:[
+                jsx('span',{className:'cb-mini-title','data-done':done?'true':undefined,children:t.title || '待核事项'}),
+                jsx('span',{className:'cb-mini-meta',children:`${t.item_id} · ${pendingStatusLabel(t.status)}${t.due?' · 截止 '+t.due:''}`})
+              ]})
+            ]},t.item_id);
+          })}) : jsx('p',{className:'cb-mini-empty',children:'暂无待核事项'})),
+        ]})
+      ]})});
+      return jsxs('div',{className:'cb-book'+(railHidden?' cb-folded':''),children:[
+        jsx('style',{children:verticalCSS}),
+        !railHidden && jsx(PaperRail,{module,history,groups,current:currentGroup,
+          choose:key=>{setReport(null);chooseIssue(key);},switchModule:id=>{setReport(null);switchModule(id);},
+          toggleHistory:()=>{setReport(null);toggleHistory();},openMD:()=>openFile(view.path)}),
+        reader,
+        drawerNode
+      ]});
     }
 
+    // 独立标签仍在使用时延后交接，避免突然卸载正在编辑的底稿。
+    let standaloneReaders = 0;
     function CaseBenchBody(props) {
+      useEffect(() => {
+        standaloneReaders++;
+        return () => { standaloneReaders--; };
+      }, []);
       const remote = props.remote;
       const { tab: currentTab } = props.useTabInfo();
       const holder = useRef(null);
@@ -1942,24 +2297,389 @@ window.__ModuleLoader__.load({
       });
     }
 
+    // 融合模式只渲染专业内容，项目标题、会话与导航仍由 Workplace 持有。
+    function ProjectCase(props) {
+      const { remote, workspaceId, projectId, sessionId, page, children } = props;
+      const holder=useRef(null), generation=useRef(0), live=useRef(true);
+      const [state,setState]=useState(null), [screen,setScreen]=useState(''), [data,setData]=useState(null);
+      const [query,setQuery]=useState(''), [notice,setNotice]=useState(''), [busy,setBusy]=useState('');
+      const [again,setAgain]=useState(0);
+      const [visible,setVisible]=useState(()=>!document.hidden);
+      const [resource,setResource]=useState(null);
+      const matter=state?.matter, version=state?.version ?? null;
+      const navigatePaper=()=>{setScreen('');props.navigate('workpaper');};
+      const scope=JSON.stringify([workspaceId,projectId,sessionId,version,matter?.matterId,props.panel]);
+      const call=async(action,fields={})=>unwrap(await remote.project({workspaceId,projectId,sessionId,expected:version,action,...fields}));
+      const act=(title,fn,primary=false)=>jsx('button',{type:'button',disabled:!!busy,
+        onClick:fn,style:primary?BUTTON:QUIET_SMALL,children:title},title);
+      const row=(...items)=>jsxs('div',{style:{display:'flex',flexWrap:'wrap',gap:'4px 16px',alignItems:'center'},children:items});
+      usePaneTheme(holder);
+      useEffect(()=>{
+        live.current=true;
+        const update=()=>{
+          const shown=!document.hidden && !!holder.current?.getClientRects().length;
+          setVisible(shown);
+          if (!shown && projectId) { setState(null);setScreen('');setData(null);setResource(null);generation.current++; }
+        };
+        const observer=typeof ResizeObserver==='function'?new ResizeObserver(update):null;
+        if (holder.current) observer?.observe(holder.current);
+        document.addEventListener('visibilitychange',update);
+        return ()=>{ live.current=false; generation.current++; observer?.disconnect(); document.removeEventListener('visibilitychange',update); };
+      },[]);
+      useEffect(()=>{
+        if (!projectId || !visible) return;
+        let active=true,reading=false;
+        async function refresh(){
+          if(reading) return;
+          reading=true;
+          try {
+            const next=await call('state');
+            if(active) {
+              setState(old=>sameJson(old,next)?old:next);
+              props.onLinked(!!next.matter,next.matter && {binding:next.version,name:next.matter.name,role:roleLabel(next.matter.role),stage:stageLabel(next.matter.stage)});
+            }
+          } catch {
+            if(active) {setState(null); setData(null); setScreen(''); setResource(null); props.onLinked(false);setNotice('关联状态不可用，请刷新或检查工作区。');}
+          } finally { reading=false; }
+        }
+        void refresh();
+        const timer=setInterval(refresh,5000);
+        return ()=>{active=false;clearInterval(timer);};
+      },[again,visible,projectId]);
+      useEffect(()=>{ setScreen('');setResource(null);setNotice('');setData(null);generation.current++;setBusy(''); },[page,version,state?.paused]);
+      async function work(label,fn,apply){
+        const ticket=++generation.current;
+        setBusy(label);setNotice('');
+        try { const result=await fn(); if(live.current && ticket===generation.current) apply(result); }
+        catch(e){ if(live.current && ticket===generation.current) setNotice(e?.message || '操作失败，请刷新重试'); }
+        finally { if(live.current && ticket===generation.current) setBusy(''); }
+      }
+      const load=(view,fn)=>work('读取中',fn,result=>{setData(result);setScreen(view);});
+      const pick=(term='')=>{
+        setQuery(term);
+        load('list',async()=>projectId?call('list',{query:term}):{
+          rows:unwrap(await remote.workspace()).matters.filter(x=>x.status==='ok' && x.name.includes(term))});
+      };
+      const preview=entry=>load('preview',async()=>unwrap(await remote.matter({path:entry.path})));
+      const change=action=>{
+        const saved=workpaperDrafts.get(scope);
+        if(saved && ['drafts','requests','taskDrafts','hunkDrafts'].some(k=>Object.keys(saved[k]||{}).length)){
+          setNotice('请先返回底稿保存或取消未完成的编辑。');return;
+        }
+
+        void work('更新中',()=>call(action,{ticket:data?.ticket}),()=>{
+          setData(null);setScreen('');setState(null);props.onLinked(false);setAgain(x=>x+1);props.navigate('command');
+        });
+      };
+      const business=(action,input={})=>call(action,{input});
+      // 底稿是事项的唯一存储位置。工作台只持有当前关联、当前子案的展示行。
+      const unlinkSeen=useRef(props.unlinkRequest);
+      useEffect(()=>{
+        if(props.unlinkRequest===unlinkSeen.current) return;
+        unlinkSeen.current=props.unlinkRequest;
+        if(version && props.unlinkRequest) {
+          generation.current++;
+          setBusy('');setNotice('');setResource(null);setData(null);setScreen('unlink');
+        }
+      },[props.unlinkRequest,version]);
+      useEffect(()=>{
+        if(!props.onHearing || !matter || !visible || screen || !['schedule-tasks','command'].includes(page)) return;
+        let active=true,loading=false,writing=false;
+        const documentPath=workpaperViews.get(scope)?.path;
+        const refresh=async()=>{
+          if(!active || loading || writing) return;
+          loading=true;
+          try {
+            const view=await business('workpaperRead',{path:documentPath});
+            if(!active) return;
+            if(view.status!=='ready'){ props.onHearing();return; }
+            if(view.external_changed) throw new Error('底稿有外部修改，请先在底稿页核对后再处理庭审准备。');
+            const rows=view.tasks||[];
+            if(rows.some(t=>!t.id)||new Set(rows.map(t=>t.id)).size!==rows.length)
+              throw new Error('庭审准备编号缺失或重复，请核对底稿。');
+            props.onHearing({binding:version,items:rows.map(({id,title,done,due})=>({id,title,done,due})),
+              visit:()=>{
+                if(!active) return;
+                workpaperViews.set(scope,{...workpaperViews.get(scope),path:view.path,module:'tasks'});
+                props.navigate('workpaper');
+              },
+              update:async(id,done)=>{
+                if(!active || writing || !rows.some(t=>t.id===id)) throw new Error('事项已变化，请刷新后重试。');
+                writing=true;
+                try {
+                  const result=await business('workpaperEdit',{payload:{operation:'task',task_id:id,
+                    status:done?'completed':'open',path:view.path,matter_id:view.matter_id,
+                    document_hash:view.document_hash,state_hash:view.state_hash}});
+                  if(result.status!=='saved') throw new Error(result.message||'底稿有更新，请确认后重试。');
+                  if(active) setAgain(x=>x+1);
+                }finally{
+                  writing=false;
+                  if(active) await refresh();
+                }
+              }});
+          } catch(e) {
+            if(active){props.onHearing();setNotice(e?.message||'庭审准备事项暂时无法读取。');}
+          } finally {loading=false;}
+        };
+        void refresh();
+        const timer=setInterval(refresh,10000);
+        return ()=>{active=false;clearInterval(timer);props.onHearing();};
+      },[scope,visible,screen,page,!!matter]);
+      const goContext=sub=>load(sub,()=>business('context'));
+      const materials=()=>load('materials',()=>business('matter'));
+      const back=()=>{setScreen('');setData(null);setNotice('');};
+      const [brief,setBrief]=useState(null);
+      const onDashboardRef=useRef(props.onDashboard);
+      onDashboardRef.current=props.onDashboard;
+      const hasDashboard=Boolean(props.onDashboard);
+      const summary=Boolean(matter && version && !state?.paused && !screen && visible && (page==='command' || (hasDashboard && brief?.version!==version)));
+      useEffect(()=>{
+        let current=true;
+        if(!matter || !version || state?.paused) { setBrief(null); return; }
+        if(summary) business('summary').then(x=>{if(current)setBrief({...x,version});},()=>{if(current)setNotice('暂无法读取案件进展');});
+        return ()=>{current=false;};
+      },[summary,version,again,!!matter,state?.paused]);
+      const actions=state?.sessionId && props.insert ? {
+        captureInsertion:()=>scope,
+        insertText:(text,target)=>live.current && target===scope && props.insert(state.sessionId,text),
+      }:undefined;
+      const openFile=path=>{
+        if(!matter || !path || path.split('/').includes('..') || (path.startsWith('/') && !path.startsWith(matter.path+'/'))){
+          setNotice('请在原案件资料中核对文件路径。');return;
+        }
+        const relative=path.startsWith('/')?path.slice(matter.path.length+1):path;
+        void work('打开材料',()=>business('workpaperResource',{path:relative}),result=>{
+          if (result.kind==='text') setResource(result);
+          else props.openFile(result.path);
+        });
+      };
+      const [quoteModal,setQuoteModal]=useState(null);
+      const [quoteQuery,setQuoteQuery]=useState('');
+      useEffect(()=>{
+        if(!quoteModal || !globalThis.document?.addEventListener) return;
+        const onKey=e=>{ if(e.key==='Escape') setQuoteModal(null); };
+        globalThis.document.addEventListener('keydown',onKey);
+        return ()=>globalThis.document.removeEventListener('keydown',onKey);
+      },[!!quoteModal]);
+      const openQuotePicker=()=>work('读取争点',()=>business('context'),ctx=>{
+        setQuoteQuery('');
+        setQuoteModal(ctx);
+      });
+      useEffect(()=>{
+        if(!hasDashboard) return;
+        if(!matter || !version || state?.paused || !visible) { onDashboardRef.current?.(undefined); return; }
+        const data=brief?.version===version ? brief : null;
+        onDashboardRef.current?.({
+          binding:version,
+          pendingOpenCount:data?.pending_open ?? 0,
+          pendingItems:data?.pending_items ?? [],
+          nextEvent:data?.next_event ?? null,
+          recentArtifacts:(data?.recent_artifacts ?? []).map(item=>({...item,kind:item.kind?kindLabel(item.kind):undefined})),
+          togglePending:async(id,done)=>{
+            await business('setPendingStatus',{itemId:id,status:done?'completed':'open'});
+            if(live.current) { setAgain(x=>x+1); refreshPaper(x=>x+1); }
+          },
+          openPending:()=>props.navigate('schedule-tasks'),
+          openArtifact:openFile,
+          openIssues:openQuotePicker,
+          openSwitchCase:()=>pick(),
+        });
+        return ()=>onDashboardRef.current?.(undefined);
+      },[hasDashboard,matter?.matterId,version,state?.paused,visible,brief,scope]);
+      const [paperData,setPaperData]=useState(null);
+      const [paperRevision,refreshPaper]=useState(0);
+      useEffect(()=>{
+        let active=true;
+        if(page==='workpaper' && matter && visible && !screen) {
+          business('context').then(value=>{if(active)setPaperData({version,value});},
+            ()=>{if(active)setPaperData(null);});
+        } else setPaperData(null);
+        return ()=>{active=false;};
+      },[version,!!matter,visible,page,screen,paperRevision]);
+      function selectRelated(context,id){
+        if(!id) return context;
+        const issues=context.issues.filter(i=>i.issue_id===id);
+        if(issues.length!==1) throw new Error('争点已变化，请重新读取。');
+        const facts=context.facts.filter(f=>issues[0].fact_refs?.includes(f.fact_id));
+        const pending_items=context.pending_items.filter(t=>t.issue_ref===id);
+        return {...context,filterId:id,issues,facts,pending_items,counts:{facts:facts.length,issues:1,pending_items:pending_items.length,
+          pending_open:pending_items.filter(t=>!isSettledPending(t.status)).length}};
+      }
+      function related(sub,id){ load(sub,async()=>selectRelated(await business('context'),id)); }
+      function quote(issue,context){
+        return work('核对引用',async()=>{
+          if(!actions) throw new Error('请先切换至本案会话。');
+          const snapshot=await business('quoteIssue',{issueId:issue.issue_id,expectedHash:context.state_hash});
+          return quoteText(snapshot,snapshot.issue);
+        },text=>setNotice(actions.insertText(text+'\n',scope)?'已放入当前会话草稿。':'未覆盖已有草稿，请检查输入框。'));
+      }
+      const associate=()=>work('核对目录',async()=>{
+        const result=await call('list',{query:''});
+        const exact=result.rows.filter(x=>x.exact);
+        if(exact.length!==1) return {screen:'list',data:result};
+        const ticket=exact[0].ticket;
+        return {screen:'check',data:{...await call('check',{ticket}),ticket}};
+      },result=>{setQuery('');setScreen(result.screen);setData(result.data);});
+      const linkLabel=state?.exact?'关联本案':'关联案件';
+      const startLink=state?.exact?associate:()=>pick();
+      const headerLink=projectId && state && !version && props.renderAssociation
+        ? props.renderAssociation(linkLabel,startLink,!!busy || !!screen) : null;
+      const tools=version?jsxs('details',{children:[jsx('summary',{style:QUIET_SMALL,children:'案件管理'}),
+        row(act('更换案件',()=>pick()),!matter || !props.embeddedHeader ? act('解除关联',()=>setScreen('unlink')) : null)]}):
+        props.renderAssociation ? null : act(linkLabel,startLink);
+      const integratedShell=Boolean(props.onDashboard && props.embeddedHeader && matter && version && !state?.paused);
+      let body=null;
+      if(screen==='unlink') body=jsxs('section',{role:'group','aria-label':'确认解除案件关联',style:{padding:'18px 0'},children:[
+        jsx('strong',{children:matter?'解除与「'+matter.name+'」的关联？':'解除当前项目的案件关联？'}),
+        caption('保留案件、底稿、庭审准备和工作区原有任务。关联事项将从工作区任务列表移除。'),
+        row(act('取消',back),act('确认解除',()=>change('unlink'),true))]});
+      else if(screen==='list') body=jsxs('div',{children:[
+        jsx('form',{onSubmit:e=>{e.preventDefault();pick(query);},children:row(
+          jsx('input',{value:query,style:{...INPUT,flex:1},placeholder:'案名或案件编号',onChange:e=>setQuery(e.target.value)}),
+          act('搜索',()=>pick(query)))}),
+        data.total>80 && empty('仅显示前 80 项，请缩小搜索范围。'),
+        ...data.rows.map(entry=>jsx(HoverRow,{onClick:()=>projectId
+          ?load('check',async()=>({...await call('check',{ticket:entry.ticket}),ticket:entry.ticket})):preview(entry),
+          children:jsxs('span',{children:[entry.exact?'当前目录 · ':'',entry.name,jsx('small',{style:{...TINY,display:'block',overflowWrap:'anywhere'},children:entry.path})]})},entry.path)),
+        !data.rows.length && empty('没有匹配案件。请核对案件库或当前会话环境。')]});
+      else if(screen==='check') body=jsxs('div',{style:{overflowWrap:'anywhere'},children:[
+        jsx('strong',{children:data.matter.name}),caption(roleLabel(data.matter.role)+' · '+stageLabel(data.matter.stage)),
+        caption(data.matter.path),caption(data.matter.matterId),
+        caption('仅关联当前项目，不修改文件权限或向模型发送内容。'),
+        row(act('重新选择',()=>pick(query)),act('确认关联',()=>change('bind'),true))]});
+      else if(screen==='preview' || (screen==='materials' && matter)) body=jsx(MatterDetail,{data,onBack:back,
+        openFile:screen==='preview'?()=>setNotice('临时查看不打开源文件，请先关联项目。'):openFile,viewScope:scope+screen,initialPage:'main'});
+      else if(['facts','issues','pending'].includes(screen) && matter) {
+        const update=(method,input)=>work('保存中',async()=>{
+          await business(method,input);return selectRelated(await business('context'),data.filterId);
+        },setData);
+        body=jsx(ContextDetail,{context:data,sub:screen,onSub:goContext,onBack:materials,onOpenMatter:navigatePaper,
+          busyPending:busy,busyFact:busy,
+          onTogglePending:(item,done)=>update('setPendingStatus',{itemId:item.item_id,status:done?'completed':'open'}),
+          onToggleFact:(fact,done)=>{
+            if (!done && factVerificationQualified(fact.verification) && !globalThis.confirm('此事实有限定核验记录，确定取消核验吗？')) return;
+            update('setFactVerification',{factId:fact.fact_id,status:done?'verified':'unverified'});
+          },
+          onQuote:issue=>quote(issue,data)});
+      } else if (!projectId) body=act('查找案件',()=>pick());
+      else if(page==='command' && !integratedShell && (version || !props.renderAssociation || !state)) body=jsxs('div',{children:[
+        state?.paused && empty('案件关联已暂停，请核对目录、权限或案件身份。'),
+
+        brief?.version===version && row(act('程序 '+brief.proceedings,materials),act('事实 '+brief.facts,()=>goContext('facts')),
+          act('争点 '+brief.issues,()=>goContext('issues')),act('待核 '+brief.pending_open,()=>goContext('pending')),act('最近成果',materials)),
+        state ? tools : act('重新读取关联',()=>setAgain(x=>x+1))]});
+      else if(matter && page==='workpaper' && visible) {
+        const adapter={};
+        for(const op of ['workpaperRead','workpaperEdit','workpaperSync','workpaperDecide','workpaperRequest','workpaperResource'])
+          adapter[op]=async input=>{
+            const result=await business(op,input);
+            if(live.current && result.status==='saved') refreshPaper(x=>x+1);
+            return result;
+          };
+        const integrated={
+          picker:props.picker,
+          openTasks:()=>props.navigate('schedule-tasks'),
+          context:paperData?.version===version?paperData.value:null,
+          related,
+          quote,
+          togglePending:async(item,done)=>{
+            await business('setPendingStatus',{itemId:item.item_id,status:done?'completed':'open'});
+            if(live.current) { refreshPaper(x=>x+1); setAgain(x=>x+1); }
+          },
+          toggleFact:async(fact,done)=>{
+            if(!done && factVerificationQualified(fact.verification) && !globalThis.confirm('此事实有限定核验记录，确定取消核验吗？')) return;
+            await business('setFactVerification',{factId:fact.fact_id,status:done?'verified':'unverified'});
+            if(live.current) { refreshPaper(x=>x+1); setAgain(x=>x+1); }
+          },
+        };
+        body=jsx(WorkpaperView,{integrated,remote:adapter,sessionId:state.sessionId,matterPath:matter.path,inputActions:actions,openFile,onMaterials:materials,scope},scope);
+      } else if(matter && page==='files' && !integratedShell) body=row(act('案件资料',materials));
+      else if(matter && page==='schedule-tasks' && !integratedShell) body=row(act('案件待核事项',()=>goContext('pending')));
+      else if(matter && page==='sessions' && !integratedShell) body=row(act('引用当前案件争点',()=>goContext('issues')));
+      const quoteRows=quoteModal ? (quoteModal.issues||[]).filter(it=>[it.title,it.issue_id].filter(Boolean).join(' ').toLowerCase().includes(quoteQuery.trim().toLowerCase())) : [];
+      const quoteModalNode=quoteModal && jsx('div',{className:'cb-picker-backdrop',onClick:e=>{if(e.target===e.currentTarget)setQuoteModal(null);},children:jsxs('div',{className:'cb-picker-modal',role:'dialog','aria-modal':'true','aria-label':'引用争点到对话',children:[
+        jsx('style',{children:verticalCSS}),
+        jsxs('header',{className:'cb-overlay-head',children:[
+          jsx('h4',{children:'引用当前争点'}),
+          jsx('button',{type:'button',className:'cb-overlay-close','aria-label':'关闭',onClick:()=>setQuoteModal(null),children:glyph('x')})
+        ]}),
+        jsx('div',{className:'cb-overlay-search',children:jsx('input',{type:'search',autoFocus:true,'aria-label':'搜索争点',placeholder:'搜索争点标题或编号…',value:quoteQuery,onChange:e=>setQuoteQuery(e.target.value)})}),
+        jsx('div',{className:'cb-overlay-body',children:quoteRows.length ? jsx('div',{className:'cb-mini-list',children:quoteRows.map(it=>jsxs('div',{className:'cb-mini-row',children:[
+          jsxs('div',{className:'cb-mini-copy',children:[
+            jsx('span',{className:'cb-mini-title',children:cleanIssueTitle(it.title || it.issue_id)}),
+            jsx('span',{className:'cb-mini-meta',children:`${it.issue_id} · 状态：${issueStatusLabel(it.status)}`})
+          ]}),
+          jsx('button',{type:'button',className:'cb-mini-action',disabled:!!busy,onClick:()=>{void quote(it,quoteModal);setQuoteModal(null);},children:'引用'})
+        ]},it.issue_id))}) : jsx('p',{className:'cb-mini-empty',children:'没有匹配的争点'})})
+      ]})});
+      return jsxs(React.Fragment,{children:[
+        headerLink,
+        jsxs('section',{ref:holder,className:'cb-panel',style:{...PANEL_STYLE,padding:0,overflowWrap:'anywhere',
+          ...(!body && !notice && !busy && !matter && !resource ? {position:'absolute',height:0,width:0} : {})},children:[
+          jsx(PanelStyles,{}),
+          !props.embeddedHeader && matter && row(jsx('strong',{children:matter.name}),roleLabel(matter.role)+' · '+stageLabel(matter.stage)),
+          state?.conflict && caption('当前会话引用了其他案件，请切换至本案会话后再引用。'),
+          resource ? act('‹ 返回资料',()=>setResource(null)) : screen && screen!=='unlink' && act('‹ 返回',back),busy && caption(busy),notice && jsx('p',{role:'status',children:notice}),
+          resource ? jsx('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'},children:resource.text}) : body]}),
+        quoteModalNode,
+        !screen && !resource && children]});
+    }
+
     exports.apply = async function apply(ctx) {
       ctx.effect(async () => {
         const dispose = await ctx.remote.$mount(TYPERT_REMOTE);
         return () => dispose();
       }, 'casebench: mount Remote');
       ctx.inject(['remote.casebench'], (scoped) => {
-        ctx.effect(() => ctx.sidebarRightTabs.register({ id: ID, kind: KIND,
-          title: () => '案件工作台',
-          guide: [{ order: 45, title: () => '案件工作台', description: () => '浏览案件与办案经验', icon: CaseWorkbenchGlyph }],
-        }), 'casebench: tab type');
-        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-          name: 'sidebar.right.pane.tab', key: ID, inject: () => ({ remote: scoped.remote.casebench }),
-        }, guarded(CaseBenchBody))), 'casebench: tab body');
-        ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
-          name: 'sidebar.right.pane.tab.title', key: ID,
-        }, () => jsx('span', { children: '案件工作台' }))), 'casebench: tab title');
+        const remote = scoped.remote.casebench;
+        let closed = false, standalone;
+        const restore = () => {
+          if (closed || standalone) return;
+          standalone = scoped.inject([], owner => {
+            owner.effect(() => ctx.sidebarRightTabs.register({ id: ID, kind: KIND,
+              title: () => '案件工作台',
+              guide: [{ order: 45, title: () => '案件工作台', description: () => '浏览案件与办案经验', icon: CaseWorkbenchGlyph }],
+            }), 'casebench: tab type');
+            owner.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+              name: 'sidebar.right.pane.tab', key: ID, inject: () => ({ remote: scoped.remote.casebench }),
+            }, guarded(CaseBenchBody))), 'casebench: tab body');
+            owner.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+              name: 'sidebar.right.pane.tab.title', key: ID,
+            }, () => jsx('span', { children: '案件工作台' }))), 'casebench: tab title');
+          });
+        };
+        restore();
+        scoped.effect(() => () => { closed = true; }, 'casebench: stop');
+        scoped.inject(['workplaceCaseViews'], host => {
+          host.effect(() => {
+            let disposed = false, detach, timer;
+            const connect = async () => {
+              if (disposed || closed) return;
+              try {
+                const bridge = host.workplaceCaseViews;
+                if (bridge.version !== 1) return;
+                const available = unwrap(await remote.project({action:'capabilities'})).version === 1;
+                if (disposed || closed) return;
+                const savedDraft = [...workpaperDrafts].some(([key,draft]) =>
+                  !key.startsWith('[') && ['drafts','requests','taskDrafts','hunkDrafts'].some(k=>Object.keys(draft?.[k]||{}).length));
+                if (!available || standaloneReaders || savedDraft) { timer=setTimeout(connect,1500); return; }
+                const View = guarded(ProjectCase);
+                detach = bridge.attach(props => jsx(View,{...props,remote}));
+                const old = standalone;
+                standalone = undefined;
+                if (old) await old.dispose();
+              } catch {
+                if (disposed || closed) return;
+                detach?.(); detach=undefined; restore();
+                timer=setTimeout(connect,3000);
+              }
+            };
+            void connect();
+            return () => { disposed=true; clearTimeout(timer); detach?.(); restore(); };
+          }, 'casebench: workplace views');
+        });
         // 状态入口在「插件」页的本组合包详情，不再占设置分区（用户 2026-10-17）。
-        ctx.effect(() => ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
+        scoped.effect(() => ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
           name: 'plugins.detail.section', id: PLUGIN_SECTION_ID,
           inject: () => ({ remote: scoped.remote.casebench }),
         }, guarded(PluginStatusSection))), 'casebench: plugin status');
@@ -1975,7 +2695,7 @@ window.__ModuleLoader__.load({
     }
 
     exports.INVOCATIONS = INVOCATIONS;
-    exports.uiHelpers = { fileAddress, stageLabel, roleLabel, statusLabel, kindLabel, authorityLabel, caseTypeLabel,
+    exports.uiHelpers = { navigationTitle, cleanIssueTitle, issueGroups, ProjectCase, fileAddress, stageLabel, roleLabel, statusLabel, kindLabel, authorityLabel, caseTypeLabel,
       verificationLabel, errorLabel, versionLabel, dateLabel, rowKey, matterSelectionTab,
       quoteText, createRequestGate, WorkpaperView, WorkpaperTabs, WorkpaperMarkdown, WorkpaperEmpty, WorkpaperLoading, WORKPAPER_TABS, workpaperDiff, CaseBenchBody, MatterDetail, ContextDetail, factVerificationLabel, issueStatusLabel, confidenceLabel, factKindLabel, materialGradeLabel, pendingStatusLabel, subTabs,
       PracticeDetail, PluginStatusSection, HoverRow, PendingRow, FactRow, FactCheck, FilterSelect, WorkspaceShell, PanelStyles, PANEL_STYLE, INPUT, SELECT, CONTENT, pageGutter,

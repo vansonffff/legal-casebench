@@ -1,0 +1,10 @@
+autoInstallPeers: false
+minimumReleaseAgeExclude:
+  - '@deepseek-ai/dsh-api-gateway@0.4.0-rc.2'
+  - '@deepseek-ai/dsh-brand@0.4.0-rc.2'
+  - '@deepseek-ai/dsh-deque@0.4.0-rc.2'
+  - '@deepseek-ai/dsh-error@0.4.0-rc.2'
+  - '@deepseek-ai/dsh-timeout@0.4.0-rc.2'
+  - '@deepseek-ai/dsh-typert-protocol@0.4.0-rc.2'
+  - '@deepseek-ai/dsh-typert-registry@0.4.0-rc.2'
+  - '@deepseek-ai/dsh-util-values@0.4.0-rc.2'

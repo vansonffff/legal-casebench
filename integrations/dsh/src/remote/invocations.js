@@ -2,6 +2,7 @@ export const PACKAGE = 'dsh-legal-casebench';
 export const NAMESPACE = 'casebench';
 export const INVOCATIONS = Object.freeze([
   { method: 'status', implementation: 'remoteStatus', parameters: [] },
+  { method: 'project', implementation: 'remoteProject', parameters: [{ name: 'args' }] },
   { method: 'workspace', implementation: 'remoteWorkspace', parameters: [] },
   { method: 'matter', implementation: 'remoteMatter', parameters: [{ name: 'args' }] },
   // 只读案件上下文与引用快照；三个方法都不创建或恢复 Agent，也不修改案件状态。

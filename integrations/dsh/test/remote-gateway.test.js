@@ -15,6 +15,23 @@ const scripts = resolve(import.meta.dirname, '../dist/skill/scripts');
 // 允许用 CASEBENCH_PYTHON 指定绝对路径，默认沿用 python3.12。
 const python = process.env.CASEBENCH_PYTHON || 'python3.12';
 
+// 仅用于模拟本机 Desktop 的测试连接。生产连接身份由宿主提供。
+function testPeer(ctx) {
+  const controller = new AbortController();
+  return { id: 'casebench-test', ctx, principal: { kind: 'owner' }, interactions: 'none',
+    signal: controller.signal, async dispose() { controller.abort(); } };
+}
+
+test('新版网关拒绝已释放的连接', async () => {
+  const ctx = new Context();
+  new TypertRegistry(ctx);
+  const gateway = new TypertGatewayService(ctx);
+  const peer = testPeer(new Context());
+  await peer.dispose();
+  await assert.rejects(gateway.invoke({ peer, namespace: 'casebench', method: 'workspace', args: {} }),
+    error => error.code === 'gateway/peer-disposed');
+});
+
 test('真实 Typert Gateway 能读取 Core Read Model，越界 Matter 被拒绝', async () => {
   const root = await mkdtemp(resolve(tmpdir(), 'casebench-gateway-'));
   try {
@@ -24,16 +41,17 @@ test('真实 Typert Gateway 能读取 Core Read Model，越界 Matter 被拒绝'
     const ctx = new Context();
     new TypertRegistry(ctx);
     new CaseBenchService(ctx, { root, python });
+    const peer = testPeer(ctx);
     const gateway = new TypertGatewayService(ctx);
     await new Promise((done) => setTimeout(done, 150));
     ctx.typert.register(TYPERT);
-    const workspace = await gateway.invoke({ namespace: 'casebench', method: 'workspace', args: {} });
+    const workspace = await gateway.invoke({ peer,  namespace: 'casebench', method: 'workspace', args: {} });
     assert.equal(workspace.matter_count, 1);
     assert.equal(workspace.matters[0].name, '测试案件');
-    const matter = await gateway.invoke({ namespace: 'casebench', method: 'matter',
+    const matter = await gateway.invoke({ peer,  namespace: 'casebench', method: 'matter',
       args: { args: { path: resolve(root, '测试案件') } } });
     assert.equal(matter.matter.name, '测试案件');
-    await assert.rejects(() => gateway.invoke({ namespace: 'casebench', method: 'matter',
+    await assert.rejects(() => gateway.invoke({ peer,  namespace: 'casebench', method: 'matter',
       args: { args: { path: '/tmp' } } }), /越过 CaseBench 工作区/);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -51,10 +69,11 @@ test('只读上下文与引用快照：越界、符号链接越界与非法 Issu
     const ctx = new Context();
     new TypertRegistry(ctx);
     new CaseBenchService(ctx, { root, python });
+    const peer = testPeer(ctx);
     const gateway = new TypertGatewayService(ctx);
     await new Promise((done) => setTimeout(done, 150));
     ctx.typert.register(TYPERT);
-    const call = (method, args) => gateway.invoke({ namespace: 'casebench', method, args: { args } });
+    const call = (method, args) => gateway.invoke({ peer,  namespace: 'casebench', method, args: { args } });
 
     const empty = await call('context', { sessionId: '', matterPath: caseDir });
     assert.equal(empty.view_version, 2);
@@ -106,10 +125,11 @@ path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8
     const ctx = new Context();
     new TypertRegistry(ctx);
     new CaseBenchService(ctx, { root, python });
+    const peer = testPeer(ctx);
     const gateway = new TypertGatewayService(ctx);
     await new Promise((done) => setTimeout(done, 150));
     ctx.typert.register(TYPERT);
-    const call = (method, args) => gateway.invoke({ namespace: 'casebench', method, args: { args } });
+    const call = (method, args) => gateway.invoke({ peer,  namespace: 'casebench', method, args: { args } });
 
     const done = await call('setPendingStatus', { sessionId: '', matterPath: caseDir, itemId: 'TASK-0001', status: 'completed' });
     assert.equal(done.status, 'updated');
@@ -163,10 +183,11 @@ path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8
     const ctx = new Context();
     new TypertRegistry(ctx);
     new CaseBenchService(ctx, { root, python });
+    const peer = testPeer(ctx);
     const gateway = new TypertGatewayService(ctx);
     await new Promise((done) => setTimeout(done, 150));
     ctx.typert.register(TYPERT);
-    const call = (method, args) => gateway.invoke({ namespace: 'casebench', method, args: { args } });
+    const call = (method, args) => gateway.invoke({ peer,  namespace: 'casebench', method, args: { args } });
 
     // 勾选 → verified；可追溯字段不得因一次勾选丢失。
     const verified = await call('setFactVerification', { sessionId: '', matterPath: caseDir, factId: 'FACT-0001', status: 'verified' });
@@ -210,8 +231,9 @@ test('底稿协作经真实Gateway：编辑、MD回读、任务、候选采用�
     state.issues = [{issue_id:'ISS-0001', title:'测试问题'}]; state.pending_items=[{item_id:'TASK-0001',title:'核实材料',status:'open'}];
     await writeFile(statePath, JSON.stringify(state));
     const ctx = new Context(); new TypertRegistry(ctx); new CaseBenchService(ctx, { root, python });
+    const peer = testPeer(ctx);
     const gateway = new TypertGatewayService(ctx); await new Promise((done) => setTimeout(done, 150)); ctx.typert.register(TYPERT);
-    const call = (method, args={}) => gateway.invoke({namespace:'casebench',method,args:{args:{sessionId:'',matterPath,...args}}});
+    const call = (method, args={}) => gateway.invoke({ peer, namespace:'casebench',method,args:{args:{sessionId:'',matterPath,...args}}});
     let view = await call('workpaperRead');
     const payload = (extra={}) => ({path:view.path,matter_id:view.matter_id,document_hash:view.document_hash,state_hash:view.state_hash,...extra});
     let result = await call('workpaperEdit',{payload:payload({block_id:'progress.main',text:'从页面保存。'})});
